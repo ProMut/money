@@ -1,9 +1,10 @@
 'use strict';
 
-const STORAGE_KEY = 'money.dashboard.v1';
-const CORRUPT_BACKUP_KEY = 'money.dashboard.corrupt-backup';
+const LEGACY_KEY = 'money.dashboard.v1';
 const DEBT_CATEGORY = 'Debt payments';
+const POCKET_CATEGORY = 'Business from my pocket';
 const MAX_TEXT = 60;
+const ENTRY_TYPES = ['expense', 'income', 'saving'];
 
 const CURRENCIES = {
   KWD: { symbol: 'KD', decimals: 3, name: 'Kuwaiti dinar' },
@@ -18,7 +19,7 @@ const DEFAULT_CATEGORIES = [
   'Housing', 'Groceries', 'Dining out', 'Transport', 'Shopping',
   'Bills & subscriptions', 'Health', 'Family', 'Travel', DEBT_CATEGORY, 'Other',
 ];
-const DEFAULT_SOURCES = ['Salary', 'Real estate commissions', 'Client work', 'Other income'];
+const DEFAULT_SOURCES = ['Salary', 'Commissions and deals', 'Client work', 'Business income', 'Other income'];
 
 const pad = (n) => String(n).padStart(2, '0');
 const toDateStr = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -32,153 +33,76 @@ function shiftMonth(key, delta) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
 }
 
+function shiftDay(dateStr, delta) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return toDateStr(new Date(y, m - 1, d + delta));
+}
+
 function daysInMonth(key) {
   const [y, m] = key.split('-').map(Number);
   return new Date(y, m, 0).getDate();
 }
 
+/*
+ * profile: the owner's sign-up answers (see onboarding.js)
+ * cash: spendable money at a known moment; entries dated after cash.date move it
+ * goals: [{ id, name, target, saved, due: 'YYYY-MM' }]
+ * ai: { key, model, chat: [{ role, content }] }
+ */
 function emptyState(currency = 'KWD') {
   return {
+    version: 2,
     currency,
-    isSample: false,
+    profile: null,
     categories: [...DEFAULT_CATEGORIES],
     sources: [...DEFAULT_SOURCES],
     transactions: [],
     accounts: [],
     debts: [],
-    rules: {},
-    lastImport: null,
     bills: [],
     limits: {},
+    goals: [],
+    cash: { amount: 0, date: '2000-01-01' },
+    rules: {},
+    lastImport: null,
+    ai: { key: '', model: '', chat: [] },
   };
 }
 
-/* ---------- Sample data (shown on first open only) ---------- */
-
-function seededRandom(seed) {
-  let a = seed;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function sampleMonth(key, isCurrent, index, rand) {
-  const lastDay = isCurrent ? new Date().getDate() : daysInMonth(key);
-  const quarter = (min, max) => Math.round((min + rand() * (max - min)) * 4) / 4;
-  const rows = [];
-  const add = (day, type, category, amount, note) => {
-    if (day <= lastDay && amount > 0) {
-      rows.push({ id: uid(), type, category, amount, note, date: `${key}-${pad(day)}` });
-    }
-  };
-  const commissions = [0, 650, 0, 900, 420, 780];
-
-  add(1, 'income', 'Salary', 1450, 'Monthly salary');
-  add(12, 'income', 'Real estate commissions', commissions[index % commissions.length], 'Deal closed');
-  add(5, 'income', 'Client work', Math.round(quarter(350, 600) / 5) * 5, 'Retainer');
-
-  add(1, 'expense', 'Housing', 450, 'Rent');
-  add(3, 'expense', 'Bills & subscriptions', 38.5, 'Phone and internet');
-  add(9, 'expense', 'Bills & subscriptions', 4.99, 'Streaming');
-  add(15, 'expense', 'Bills & subscriptions', quarter(18, 26), 'Electricity and water');
-  add(20, 'expense', 'Family', 60, 'Family');
-  add(27, 'expense', DEBT_CATEGORY, 185, 'Car loan payment');
-  add(27, 'expense', DEBT_CATEGORY, 120, 'Credit card payment');
-  if (index === 2) add(18, 'expense', 'Travel', 320, 'Weekend trip');
-  if (index % 2 === 1) add(11, 'expense', 'Health', quarter(12, 35), 'Pharmacy');
-
-  for (let day = 2; day <= 30; day += 5) add(day, 'expense', 'Groceries', quarter(18, 46), 'Supermarket');
-  for (let day = 4; day <= 30; day += 8) add(day, 'expense', 'Transport', quarter(7, 9.5), 'Fuel');
-  for (let day = 1; day <= 30; day += 2) {
-    add(day, 'expense', 'Dining out', quarter(2.5, 13), rand() > 0.5 ? 'Lunch' : 'Coffee');
-  }
-  add(8, 'expense', 'Shopping', quarter(15, 90), 'Clothes');
-  add(22, 'expense', 'Shopping', quarter(10, 60), 'Online order');
-  return rows;
-}
-
-function sampleState() {
-  const rand = seededRandom(20261208);
-  const current = monthKey(todayStr());
-  const months = [-5, -4, -3, -2, -1, 0].map((delta) => shiftMonth(current, delta));
-  const transactions = months.flatMap((key, i) => sampleMonth(key, key === current, i, rand));
-  return {
-    ...emptyState(),
-    isSample: true,
-    transactions,
-    accounts: [
-      { id: uid(), name: 'Main account', balance: 2315.4 },
-      { id: uid(), name: 'Savings', balance: 4800 },
-      { id: uid(), name: 'Cash', balance: 120 },
-    ],
-    bills: [
-      { id: uid(), name: 'Rent', amount: 450, day: 1, category: 'Housing' },
-      { id: uid(), name: 'Phone and internet', amount: 38.5, day: 3, category: 'Bills & subscriptions' },
-      { id: uid(), name: 'Streaming', amount: 4.99, day: 9, category: 'Bills & subscriptions' },
-      { id: uid(), name: 'Electricity and water', amount: 22, day: 15, category: 'Bills & subscriptions' },
-      { id: uid(), name: 'Family', amount: 60, day: 20, category: 'Family' },
-    ],
-    limits: { 'Dining out': 120, Groceries: 180, Shopping: 150, Transport: 40 },
-    debts: [
-      { id: uid(), name: 'Car loan', lender: 'Bank', original: 6500, remaining: 3870, monthly: 185 },
-      { id: uid(), name: 'Credit card', lender: 'Bank', original: 1200, remaining: 640, monthly: 120 },
-      { id: uid(), name: 'Family loan', lender: 'Family', original: 2000, remaining: 1250, monthly: 100 },
-    ],
-  };
-}
-
-/* ---------- Validation and storage ---------- */
+/* ---------- Validation ---------- */
 
 const isText = (v) => typeof v === 'string' && v.length <= 200;
 const isAmount = (v) => typeof v === 'number' && Number.isFinite(v);
 const isDate = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const isMonth = (v) => typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
+const isPlain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 
 function isValidState(s) {
-  if (!s || typeof s !== 'object') return false;
-  const lists = ['categories', 'sources', 'transactions', 'accounts', 'debts'];
+  if (!isPlain(s) || !CURRENCIES[s.currency]) return false;
+  const lists = ['categories', 'sources', 'transactions', 'accounts', 'debts', 'bills', 'goals'];
   if (!lists.every((k) => Array.isArray(s[k]))) return false;
-  if (!CURRENCIES[s.currency]) return false;
   if (!s.categories.every(isText) || !s.sources.every(isText)) return false;
-  const txOk = s.transactions.every((t) => t && isText(t.id) && isText(t.category) && isText(t.note || '')
-    && (t.type === 'expense' || t.type === 'income') && isAmount(t.amount) && t.amount >= 0 && isDate(t.date));
-  const accountsOk = s.accounts.every((a) => a && isText(a.id) && isText(a.name) && isAmount(a.balance));
-  const debtsOk = s.debts.every((d) => d && isText(d.id) && isText(d.name) && isText(d.lender || '')
-    && isAmount(d.original) && isAmount(d.remaining) && isAmount(d.monthly));
-  const rulesOk = s.rules == null || (typeof s.rules === 'object' && Object.values(s.rules).every(isText));
-  const billsOk = s.bills == null || (Array.isArray(s.bills) && s.bills.every((b) => b && isText(b.id) && isText(b.name)
-    && isText(b.category) && isAmount(b.amount) && b.amount >= 0 && Number.isInteger(b.day) && b.day >= 1 && b.day <= 31));
-  const limitsOk = s.limits == null || (typeof s.limits === 'object' && Object.values(s.limits).every((v) => isAmount(v) && v >= 0));
-  return txOk && accountsOk && debtsOk && rulesOk && billsOk && limitsOk;
+  const checks = [
+    s.transactions.every((t) => isPlain(t) && isText(t.id) && isText(t.category) && isText(t.note || '')
+      && ENTRY_TYPES.includes(t.type) && isAmount(t.amount) && t.amount >= 0 && isDate(t.date)),
+    s.accounts.every((a) => isPlain(a) && isText(a.id) && isText(a.name) && isAmount(a.balance)),
+    s.debts.every((d) => isPlain(d) && isText(d.id) && isText(d.name) && isText(d.lender || '')
+      && isAmount(d.original) && isAmount(d.remaining) && isAmount(d.monthly)),
+    s.bills.every((b) => isPlain(b) && isText(b.id) && isText(b.name) && isText(b.category)
+      && isAmount(b.amount) && b.amount >= 0 && Number.isInteger(b.day) && b.day >= 1 && b.day <= 31),
+    s.goals.every((g) => isPlain(g) && isText(g.id) && isText(g.name) && isAmount(g.target) && g.target > 0
+      && isAmount(g.saved) && isMonth(g.due)),
+    isPlain(s.limits) && Object.values(s.limits).every((v) => isAmount(v) && v >= 0),
+    isPlain(s.rules) && Object.values(s.rules).every(isText),
+    isPlain(s.cash) && isAmount(s.cash.amount) && isDate(s.cash.date),
+    s.profile === null || isPlain(s.profile),
+    isPlain(s.ai) && typeof s.ai.key === 'string' && Array.isArray(s.ai.chat),
+  ];
+  return checks.every(Boolean);
 }
 
-function loadState() {
-  let raw = null;
-  try {
-    raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return sampleState();
-    const parsed = JSON.parse(raw);
-    if (isValidState(parsed)) return { ...emptyState(parsed.currency), ...parsed };
-    throw new Error('Saved data has an unexpected shape');
-  } catch (err) {
-    console.error('Could not load saved data:', err);
-    try {
-      if (raw) localStorage.setItem(CORRUPT_BACKUP_KEY, raw);
-    } catch (backupErr) {
-      console.error('Could not keep a copy of the unreadable data:', backupErr);
-    }
-    return sampleState();
-  }
-}
-
-function saveState(state) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    return true;
-  } catch (err) {
-    console.error('Could not save:', err);
-    return false;
-  }
+/* Fills in anything a newer version added, so older saved data keeps working. */
+function normalizeState(saved) {
+  const base = emptyState(saved && CURRENCIES[saved.currency] ? saved.currency : 'KWD');
+  return { ...base, ...saved, ai: { ...base.ai, ...((saved && saved.ai) || {}) } };
 }

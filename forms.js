@@ -337,17 +337,135 @@ function openLimits() {
   });
 }
 
+/* ---------- Goals ---------- */
+
+const MONTH_HINT = 'Year and month, like 2027-12';
+
+function openGoal(existing) {
+  const goal = existing || { name: '', target: '', saved: 0, due: shiftMonth(monthKey(todayStr()), 11) };
+  const symbol = App.currency().symbol;
+  openForm({
+    title: existing ? 'Edit goal' : 'New goal',
+    note: existing ? null : 'Name it, price it, date it. The app works out what to move each month.',
+    fields: [
+      { name: 'name', type: 'text', label: 'What is it for', value: goal.name, placeholder: 'Safety cushion', autofocus: !existing },
+      { name: 'target', type: 'amount', label: `How much (${symbol})`, value: goal.target, placeholder: '0' },
+      { name: 'due', type: 'month', label: 'Reach it by', value: goal.due, placeholder: MONTH_HINT },
+      { name: 'saved', type: 'amount', label: `Already put aside (${symbol})`, value: goal.saved, placeholder: '0' },
+    ],
+    onSubmit: (v) => {
+      const target = parseAmount(v.target);
+      const saved = v.saved === '' ? 0 : parseAmount(v.saved);
+      if (!v.name) return 'Give the goal a name.';
+      if (!(target > 0)) return 'Enter how much the goal needs.';
+      if (!isMonth(v.due)) return `Pick the month to reach it by. ${MONTH_HINT}.`;
+      if (!(saved >= 0)) return 'Already put aside must be zero or more.';
+      const state = App.state;
+      const next = { id: goal.id || uid(), name: v.name, target, saved, due: v.due };
+      App.commit({ ...state, goals: existing ? state.goals.map((g) => (g.id === goal.id ? next : g)) : [...state.goals, next] });
+      return null;
+    },
+    onDelete: existing ? () => {
+      const state = App.state;
+      App.commit({
+        ...state,
+        goals: state.goals.filter((g) => g.id !== goal.id),
+        transactions: state.transactions.map((t) => (t.goalId === goal.id ? { ...t, goalId: null } : t)),
+      });
+    } : null,
+    deleteLabel: 'Remove goal',
+  });
+}
+
+/* Moving money into a goal takes it out of spendable money and is not counted as spending. */
+function openGoalMoney(goal, suggested) {
+  openForm({
+    title: `Add to ${goal.name}`,
+    note: `${App.money(goal.saved)} of ${App.money(goal.target)} so far. This comes out of your spendable money.`,
+    submitLabel: 'Move it',
+    fields: [
+      { name: 'amount', type: 'amount', label: `Amount (${App.currency().symbol})`, value: suggested ? Math.ceil(suggested) : '', big: true, placeholder: '0', autofocus: true },
+      { name: 'date', type: 'date', label: 'Date', value: todayStr() },
+    ],
+    onSubmit: (v) => {
+      const amount = parseAmount(v.amount);
+      if (!(amount > 0)) return 'Enter an amount above zero.';
+      if (!isDate(v.date)) return 'Pick a date.';
+      const state = App.state;
+      const entry = { id: uid(), type: 'saving', amount, category: goal.name, note: '', date: v.date, goalId: goal.id };
+      App.commit({
+        ...state,
+        goals: state.goals.map((g) => (g.id === goal.id ? { ...g, saved: g.saved + amount } : g)),
+        transactions: [...state.transactions, entry],
+      });
+      toast(`${App.money(amount)} moved to ${goal.name}`);
+      return null;
+    },
+  });
+}
+
+function openSavingEntry(entry) {
+  const undo = () => {
+    const state = App.state;
+    App.commit({
+      ...state,
+      goals: state.goals.map((g) => (g.id === entry.goalId ? { ...g, saved: Math.max(0, g.saved - entry.amount) } : g)),
+      transactions: state.transactions.filter((t) => t.id !== entry.id),
+    });
+    toast('Moved back to spendable money');
+  };
+  openForm({
+    title: entry.category,
+    note: `${App.money(entry.amount)} moved to this goal. Undo it to put the money back into spendable money.`,
+    submitLabel: 'Keep it',
+    fields: [],
+    onSubmit: () => null,
+    onDelete: undo,
+    deleteLabel: 'Undo this move',
+  });
+}
+
+function openDebtTarget() {
+  const profile = App.state.profile;
+  openForm({
+    title: 'Debt-free by',
+    note: 'Pick the month you want every debt cleared. Leave it empty for no target.',
+    fields: [{ name: 'due', type: 'month', label: 'Month', value: profile.debtFreeBy || '', placeholder: MONTH_HINT }],
+    onSubmit: (v) => {
+      if (v.due !== '' && !isMonth(v.due)) return `${MONTH_HINT}.`;
+      App.commit({ ...App.state, profile: { ...profile, debtFreeBy: v.due || null } });
+      return null;
+    },
+  });
+}
+
+/* Correct spendable money to what is really in the bank right now. */
+function openCash() {
+  openForm({
+    title: 'Spendable money',
+    note: 'What you can spend right now: your everyday account plus cash. Not savings. Entries you add from today will move it.',
+    fields: [{ name: 'amount', type: 'amount', label: `Right now (${App.currency().symbol})`, value: '', big: true, placeholder: '0', autofocus: true }],
+    onSubmit: (v) => {
+      const amount = parseAmount(v.amount);
+      if (Number.isNaN(amount)) return 'Enter the amount as a number.';
+      App.commit({ ...App.state, cash: { amount, date: todayStr() } });
+      toast('Spendable money corrected');
+      return null;
+    },
+  });
+}
+
 /* ---------- Settings and backup ---------- */
 
 function exportBackup() {
-  const blob = new Blob([JSON.stringify(App.state, null, 2)], { type: 'application/json' });
+  const blob = new Blob([Vault.exportText()], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const link = h('a', { href: url, download: `money-backup-${todayStr()}.json` });
   document.body.append(link);
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
-  toast('Backup saved');
+  toast('Backup saved. It opens only with your passcode.');
 }
 
 function importBackup(fileInput) {
@@ -356,27 +474,54 @@ function importBackup(fileInput) {
   if (file.size > MAX_BACKUP_BYTES) { toast('That file is too large to be a backup.'); return; }
   const reader = new FileReader();
   reader.onerror = () => toast('Could not read that file.');
-  reader.onload = () => {
-    let parsed = null;
-    try {
-      parsed = JSON.parse(String(reader.result));
-    } catch (err) {
-      console.error('Backup is not valid JSON:', err);
-    }
-    if (!isValidState(parsed)) { toast('That file is not a Money backup.'); return; }
+  reader.onload = async () => {
+    const passcode = window.prompt('Passcode this backup was saved with:');
+    if (!passcode) return;
     if (!window.confirm('Replace everything here with this backup?')) return;
-    App.commit({ ...emptyState(parsed.currency), ...parsed, isSample: false });
+    const restored = await Vault.restore(String(reader.result), passcode);
+    if (!restored) { toast('Wrong passcode, or not a Money backup.'); return; }
+    App.state = restored;
     sheetEl().close();
+    render();
     toast('Backup restored');
   };
   reader.readAsText(file);
 }
 
-function startFresh() {
-  if (!window.confirm('Erase everything and start with empty numbers? This cannot be undone.')) return;
-  App.commit(emptyState(App.state.currency));
-  if (sheetEl().open) sheetEl().close();
-  toast('Clean slate. Add your first entry.');
+function eraseEverything() {
+  if (!window.confirm('Erase everything on this device and start again? This cannot be undone.')) return;
+  Vault.erase();
+  window.location.reload();
+}
+
+function openProfile() {
+  const profile = App.state.profile;
+  const symbol = App.currency().symbol;
+  openForm({
+    title: 'Your answers',
+    fields: [
+      { name: 'name', type: 'text', label: 'First name', value: profile.name || '' },
+      { name: 'strictness', type: 'segmented', label: 'How hard to push', value: profile.strictness,
+        options: Object.entries(STRICTNESS).map(([value, rule]) => ({ value, label: rule.label })) },
+      { name: 'normalIncome', type: 'amount', label: `Income in a normal month (${symbol})`, value: profile.normalIncome || '' },
+      { name: 'lowIncome', type: 'amount', label: `Income in a slow month (${symbol})`, value: profile.lowIncome || '' },
+      { name: 'islamic', type: 'segmented', label: 'Islamic finance rules', value: profile.islamic === false ? 'no' : 'yes',
+        options: [{ value: 'yes', label: 'Islamic rules on' }, { value: 'no', label: 'Off' }] },
+    ],
+    onSubmit: (v) => {
+      const normalIncome = v.normalIncome === '' ? 0 : parseAmount(v.normalIncome);
+      const lowIncome = v.lowIncome === '' ? 0 : parseAmount(v.lowIncome);
+      if (!(normalIncome >= 0) || !(lowIncome >= 0)) return 'Income must be a number.';
+      App.commit({ ...App.state, profile: { ...profile, name: v.name, strictness: v.strictness, normalIncome, lowIncome, islamic: v.islamic === 'yes' } });
+      return null;
+    },
+  });
+}
+
+function removeAiKey() {
+  if (!window.confirm('Turn off the AI advisor and remove the key from this device?')) return;
+  App.commit({ ...App.state, ai: { key: '', model: '', chat: [] } });
+  sheetEl().close();
 }
 
 function openSettings() {
@@ -385,16 +530,20 @@ function openSettings() {
     Object.entries(CURRENCIES).map(([code, c]) =>
       h('option', { value: code, selected: code === App.state.currency }, `${c.name} (${c.symbol})`)));
   const fileInput = h('input', { type: 'file', accept: 'application/json,.json', hidden: true, onchange: () => importBackup(fileInput) });
+  const button = (label, onclick, tone = 'quiet') => h('button', { type: 'button', class: `btn ${tone} wide`, onclick }, label);
 
   sheet.replaceChildren(h('form', { onsubmit: (event) => { event.preventDefault(); sheet.close(); } },
     h('div', { class: 'grabber' }),
     h('h2', { class: 'sheet-title' }, 'Settings'),
-    h('p', { class: 'sheet-note' }, 'Your numbers stay on this device only. Nothing is sent anywhere. Save a backup now and then.'),
+    h('p', { class: 'sheet-note' }, 'Your numbers are saved encrypted on this device and open only with your passcode.'),
     h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Currency'), select),
     h('div', { class: 'stack-buttons' },
-      h('button', { type: 'button', class: 'btn quiet wide', onclick: exportBackup }, 'Save a backup'),
-      h('button', { type: 'button', class: 'btn quiet wide', onclick: () => fileInput.click() }, 'Restore a backup'),
-      h('button', { type: 'button', class: 'btn danger wide', onclick: startFresh }, 'Erase everything'),
+      button('Change my answers', () => { sheet.close(); openProfile(); }),
+      button('Lock now', () => window.location.reload()),
+      button('Save a backup', exportBackup),
+      button('Restore a backup', () => fileInput.click()),
+      App.state.ai.key && button('Turn off AI advisor', removeAiKey),
+      button('Erase everything', eraseEverything, 'danger'),
       fileInput),
     h('button', { type: 'submit', class: 'btn primary wide' }, 'Done')));
   sheet.showModal();

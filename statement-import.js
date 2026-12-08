@@ -65,10 +65,15 @@ async function handleStatement(file) {
   if (!result.entries.length) { toast('No entries found in that file.'); return; }
 
   const state = App.state;
-  const existing = new Set((state.isSample ? [] : state.transactions).map((t) => t.importKey).filter(Boolean));
+  const existing = new Set(state.transactions.map((t) => t.importKey).filter(Boolean));
   const { fresh, skipped } = withImportKeys(result.entries, existing);
   if (!fresh.length) { toast(`Nothing new. All ${skipped} entries were already added.`); return; }
-  const guessed = fresh.map((entry) => ({ ...entry, ...guessCategory(entry, state.rules, state.categories, state.sources) }));
+  const byHand = state.transactions.filter((t) => !t.importKey && t.type !== 'saving');
+  const guessed = fresh.map((entry) => {
+    const twin = byHand.findIndex((t) => t.date === entry.date && amountsMatch(t.amount, entry.amount));
+    if (twin >= 0) byHand.splice(twin, 1);
+    return { ...entry, ...guessCategory(entry, state.rules, state.categories, state.sources), isTwin: twin >= 0 };
+  });
   openStatementReview(file.name, guessed, skipped, result.closing);
 }
 
@@ -76,19 +81,19 @@ const choiceValue = (type, category) => `${type === 'income' ? 'i' : 'e'}:${cate
 
 function categorySelect(entry, onPick) {
   const state = App.state;
-  const current = choiceValue(entry.type, entry.category);
+  const current = entry.isTwin ? SKIP : choiceValue(entry.type, entry.category);
   const option = (value, label) => h('option', { value, selected: value === current }, label);
   const select = h('select', { 'aria-label': `Category for ${entry.desc}`, onchange: () => onPick(select.value) },
     h('optgroup', { label: 'Spending' }, state.categories.map((name) => option(`e:${name}`, name))),
     h('optgroup', { label: 'Income' }, state.sources.map((name) => option(`i:${name}`, name))),
-    h('option', { value: SKIP }, 'Skip this one'));
+    option(SKIP, 'Skip this one'));
   return select;
 }
 
 function openStatementReview(fileName, entries, skipped, closing) {
   const sheet = document.getElementById('sheet');
   const state = App.state;
-  const picks = entries.map((e) => choiceValue(e.type, e.category));
+  const picks = entries.map((e) => (e.isTwin ? SKIP : choiceValue(e.type, e.category)));
   const submit = h('button', { type: 'submit', class: 'btn primary' });
   const refreshCount = () => {
     const count = picks.filter((p) => p !== SKIP).length;
@@ -97,13 +102,13 @@ function openStatementReview(fileName, entries, skipped, closing) {
   };
 
   const rows = entries.map((entry, i) => {
-    const row = h('div', { class: 'review-row' });
+    const row = h('div', { class: `review-row${entry.isTwin ? ' is-skipped' : ''}` });
     const shownDate = parseDate(entry.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
     row.append(
       h('div', { class: 'review-top' },
         h('div', { class: 'cell-body' },
           h('p', { class: 'cell-title' }, entry.desc),
-          h('p', { class: 'cell-sub' }, shownDate)),
+          h('p', { class: 'cell-sub' }, entry.isTwin ? `${shownDate} · looks like one you added by hand` : shownDate)),
         h('span', { class: `cell-value${entry.type === 'income' ? ' pos' : ''}` }, (entry.type === 'income' ? '+' : '') + App.money(entry.amount))),
       categorySelect(entry, (value) => {
         picks[i] = value;
@@ -113,13 +118,12 @@ function openStatementReview(fileName, entries, skipped, closing) {
     return row;
   });
 
-  const canSetBalance = closing != null && !state.isSample && state.accounts.length > 0;
-  const balanceSelect = canSetBalance ? h('select', { name: 'account' },
-    h('option', { value: '' }, 'Leave balances as they are'),
-    state.accounts.map((a) => h('option', { value: a.id }, `Set ${a.name} to ${App.money(closing)}`))) : null;
+  const balanceSelect = closing != null ? h('select', { name: 'cash' },
+    h('option', { value: '' }, 'Leave my spendable money as it is'),
+    h('option', { value: 'set', selected: state.profile.cashFromStatement === true }, `Yes, I now have ${App.money(closing)} to spend`)) : null;
 
   const skippedNote = skipped ? ` ${skipped} already added, left out.` : '';
-  const sampleNote = state.isSample ? ' The sample numbers will be cleared.' : '';
+  const sampleNote = '';
   sheet.replaceChildren(h('form', {
     onsubmit: (event) => {
       event.preventDefault();
@@ -131,8 +135,8 @@ function openStatementReview(fileName, entries, skipped, closing) {
   h('h2', { class: 'sheet-title' }, `${entries.length} new ${entries.length === 1 ? 'entry' : 'entries'}`),
   h('p', { class: 'sheet-note' }, `From ${fileName}.${skippedNote}${sampleNote} Check the categories, then add.`),
   h('div', { class: 'group' }, rows),
-  balanceSelect && h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Closing balance on the statement'), balanceSelect),
-  h('p', { class: 'privacy' }, 'Read on this device. The file is not uploaded anywhere.'),
+  balanceSelect && h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Is the closing balance all your spendable money?'), balanceSelect),
+  h('p', { class: 'privacy' }, 'Read on this device. The file itself is not uploaded anywhere.'),
   h('div', { class: 'sheet-actions' },
     h('button', { type: 'button', class: 'btn quiet', onclick: () => sheet.close() }, 'Cancel'),
     submit)));
@@ -141,8 +145,8 @@ function openStatementReview(fileName, entries, skipped, closing) {
   sheet.scrollTop = 0;
 }
 
-function addStatementEntries(entries, picks, accountId, closing) {
-  const base = App.state.isSample ? emptyState(App.state.currency) : App.state;
+function addStatementEntries(entries, picks, cashChoice, closing) {
+  const base = App.state;
   const learned = { ...(base.rules || {}) };
   const added = [];
   entries.forEach((entry, i) => {
@@ -162,12 +166,14 @@ function addStatementEntries(entries, picks, accountId, closing) {
   if (!added.length) return;
 
   const latest = added.reduce((max, t) => (t.date > max ? t.date : max), added[0].date);
+  const lastOnStatement = entries.reduce((max, e) => (e.date > max ? e.date : max), entries[0].date);
   Object.assign(App.view, { tab: 'activity', month: monthKey(latest), filter: 'all', category: null, query: '' });
   App.commit({
     ...base,
     rules: learned,
     transactions: [...base.transactions, ...added],
-    accounts: accountId ? base.accounts.map((a) => (a.id === accountId ? { ...a, balance: closing } : a)) : base.accounts,
+    cash: cashChoice === 'set' ? { amount: closing, date: lastOnStatement } : base.cash,
+    profile: { ...base.profile, cashFromStatement: cashChoice === 'set' },
     lastImport: { date: todayStr(), count: added.length },
   });
   toast(`${added.length} ${added.length === 1 ? 'entry' : 'entries'} added`);

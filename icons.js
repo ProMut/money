@@ -19,6 +19,11 @@ const ICON_SHAPES = {
   bank: [['path', { d: 'M4 9.5 12 4l8 5.5M5.5 10v7.5M10 10v7.5M14 10v7.5M18.5 10v7.5M3.5 20h17' }]],
   pie: [['path', { d: 'M11 4.5a8.5 8.5 0 1 0 8.5 8.5H11z' }], ['path', { d: 'M14.5 3.3a7.5 7.5 0 0 1 6.2 6.2h-6.2z' }]],
   list: [['path', { d: 'M9 7h11M9 12h11M9 17h11' }], ['circle', { cx: 4.5, cy: 7, r: 1.3, ...DOT }], ['circle', { cx: 4.5, cy: 12, r: 1.3, ...DOT }], ['circle', { cx: 4.5, cy: 17, r: 1.3, ...DOT }]],
+  target: [['circle', { cx: 12, cy: 12, r: 8.5 }], ['circle', { cx: 12, cy: 12, r: 4.5 }], ['circle', { cx: 12, cy: 12, r: 1.2, fill: 'currentColor', stroke: 'none' }]],
+  chat: [['path', { d: 'M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4.5 4v-4A2.5 2.5 0 0 1 4 13.5z' }]],
+  lock: [['rect', { x: 5, y: 10.5, width: 14, height: 10, rx: 2.5 }], ['path', { d: 'M8 10.5V8a4 4 0 0 1 8 0v2.5' }]],
+  send: [['path', { d: 'M12 19V5.5M6 11l6-6 6 6' }]],
+  spark: [['path', { d: 'M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9-1.9 5.1-1.9-5.1-5.1-1.9 5.1-1.9zM18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z' }]],
   check: [['path', { d: 'm5 12.5 4.5 4.5L19 7.5' }]],
   plus: [['path', { d: 'M12 5v14M5 12h14' }]],
   upload: [['path', { d: 'M12 15.5V4M7.5 8.5 12 4l4.5 4.5M5 14.5V18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3.5' }]],
@@ -31,7 +36,8 @@ const CATEGORY_ICONS = {
   housing: 'house', groceries: 'cart', 'dining out': 'fork', transport: 'car', shopping: 'bag',
   'bills & subscriptions': 'bolt', health: 'heart', family: 'people', travel: 'plane',
   'debt payments': 'card', other: 'dots',
-  salary: 'briefcase', 'real estate commissions': 'house', 'client work': 'briefcase', 'other income': 'arrowdown',
+  salary: 'briefcase', 'commissions and deals': 'house', 'client work': 'briefcase', 'business income': 'bank',
+  'other income': 'arrowdown', 'business from my pocket': 'briefcase', goals: 'target',
 };
 
 function icon(name, size = 22) {
@@ -42,4 +48,7 @@ function icon(name, size = 22) {
   }, ...shapes.map(([tag, attrs]) => svg(tag, attrs)));
 }
 
-const iconNameFor = (type, name) => CATEGORY_ICONS[name.toLowerCase()] || (type === 'income' ? 'arrowdown' : 'dots');
+function iconNameFor(type, name) {
+  if (type === 'saving') return 'target';
+  return CATEGORY_ICONS[name.toLowerCase()] || (type === 'income' ? 'arrowdown' : 'dots');
+}

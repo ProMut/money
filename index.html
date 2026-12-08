@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <!-- The page may only load its own files and may not send data to any other site. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <!-- The page may only load its own files. The only outside address it may contact is the AI service, when the owner asks the advisor a question. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' https://api.anthropic.com; object-src 'none'; base-uri 'self'; form-action 'none'">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
@@ -21,6 +21,7 @@
   <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="app.css">
   <link rel="stylesheet" href="sheets.css">
+  <link rel="stylesheet" href="flow.css">
 </head>
 <body>
   <div id="app" class="shell"></div>
@@ -29,10 +30,19 @@
   <script src="data.js"></script>
   <script src="ui.js"></script>
   <script src="icons.js"></script>
+  <script src="vault.js"></script>
   <script src="statement-parse.js"></script>
   <script src="plan.js"></script>
+  <script src="advisor.js"></script>
+  <script src="core.js"></script>
   <script src="forms.js"></script>
   <script src="statement-import.js"></script>
-  <script src="app.js"></script>
+  <script src="ai.js"></script>
+  <script src="screen-today.js"></script>
+  <script src="screen-activity.js"></script>
+  <script src="screen-plan.js"></script>
+  <script src="screen-advisor.js"></script>
+  <script src="onboarding.js"></script>
+  <script src="boot.js"></script>
 </body>
 </html>

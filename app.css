@@ -155,7 +155,7 @@ button.cell:active { background: var(--fill); }
   -webkit-backdrop-filter: blur(26px) saturate(180%); backdrop-filter: blur(26px) saturate(180%);
   border: 0.5px solid var(--glass-edge);
 }
-.tab { display: flex; flex-direction: column; align-items: center; gap: 2px; width: clamp(68px, 21vw, 88px); padding: 7px 4px 6px; border-radius: 999px; font-size: 0.6875rem; font-weight: 600; color: var(--ink-2); transition: background var(--duration-fast), color var(--duration-fast); }
+.tab { display: flex; flex-direction: column; align-items: center; gap: 2px; width: clamp(56px, 17.5vw, 78px); padding: 7px 4px 6px; border-radius: 999px; font-size: 0.6875rem; font-weight: 600; color: var(--ink-2); transition: background var(--duration-fast), color var(--duration-fast); }
 .tab[aria-current="page"] { background: var(--fill); color: var(--ink); }
 .fab { width: 58px; height: 58px; border-radius: 50%; background: var(--ink); color: var(--bg); display: grid; place-items: center; flex: none; transition: transform var(--duration-fast) var(--ease-out); }
 
