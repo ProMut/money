@@ -38,16 +38,37 @@ async function pdfItems(buffer) {
 
 async function sheetRows(buffer) {
   await loadScript(VENDOR.xlsx);
-  const book = window.XLSX.read(buffer, { type: 'array' });
+  /* raw: keep dates exactly as the bank wrote them, so day-first dates are not misread as month-first. */
+  const book = window.XLSX.read(buffer, { type: 'array', raw: true });
   return book.SheetNames.flatMap((name) => window.XLSX.utils.sheet_to_json(book.Sheets[name], { header: 1, raw: true, defval: '' }));
 }
 
+/* Returns the entries the built-in reader found, plus the plain text in case the AI has to read it instead. */
 async function readStatement(file) {
   const name = file.name.toLowerCase();
   const buffer = await file.arrayBuffer();
-  if (name.endsWith('.pdf') || file.type === 'application/pdf') return entriesFromPdfLines(await pdfItems(buffer));
-  if (name.endsWith('.csv') || file.type === 'text/csv') return rowsToEntries(parseCsv(new TextDecoder('utf-8').decode(buffer)));
-  return rowsToEntries(await sheetRows(buffer));
+  if (name.endsWith('.pdf') || file.type === 'application/pdf') {
+    const items = await pdfItems(buffer);
+    const text = groupIntoLines(items).map((line) => line.map((item) => item.text).join('  ')).join('\n');
+    return { ...entriesFromPdfLines(items), text };
+  }
+  const rows = name.endsWith('.csv') || file.type === 'text/csv'
+    ? parseCsv(new TextDecoder('utf-8').decode(buffer))
+    : await sheetRows(buffer);
+  return { ...rowsToEntries(rows), text: rows.map((row) => row.join(' | ')).join('\n') };
+}
+
+/* When the built-in reader finds nothing, offer the AI as a second reader. The owner must agree first. */
+async function readWithAi(result) {
+  if (!App.state.ai.key || !result.text.trim()) return result;
+  const isAllowed = window.confirm('The app could not read this statement by itself. Let your AI advisor read it? The text of the statement will be sent to Anthropic.');
+  if (!isAllowed) return result;
+  toast('The AI is reading your statement…');
+  const entries = await aiReadStatement(result.text);
+  const withBalance = entries.filter((e) => e.balance != null);
+  const isAscending = entries.length > 1 && entries[0].date <= entries[entries.length - 1].date;
+  const closing = withBalance.length ? (isAscending ? withBalance[withBalance.length - 1] : withBalance[0]).balance : null;
+  return { entries, closing, text: result.text };
 }
 
 async function handleStatement(file) {
@@ -56,13 +77,17 @@ async function handleStatement(file) {
   let result = null;
   try {
     result = await readStatement(file);
+    if (!result.entries.length) result = await readWithAi(result);
   } catch (err) {
     console.error('Could not read statement:', err);
     const isLocked = err && err.name === 'PasswordException';
-    toast(isLocked ? 'That PDF is locked with a password. Export it without one.' : 'Could not read that file.');
+    toast(isLocked ? 'That PDF is locked with a password. Export it without one.' : (err && err.message && /AI|key|internet/i.test(err.message) ? err.message : 'Could not read that file.'));
     return;
   }
-  if (!result.entries.length) { toast('No entries found in that file.'); return; }
+  if (!result.entries.length) {
+    toast(App.state.ai.key ? 'No entries found in that file.' : 'Could not read this statement. Turn on the AI advisor and it can read it for you.');
+    return;
+  }
 
   const state = App.state;
   const existing = new Set(state.transactions.map((t) => t.importKey).filter(Boolean));

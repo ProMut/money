@@ -21,7 +21,11 @@ const HEADER_WORDS = [
 ];
 const SKIP_LINE = /opening balance|closing balance|brought forward|carried forward|\btotal\b/i;
 const MONTH_NAMES = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-const MONEY_TOKEN = /^[-(]?\d[\d,]*\.\d{2,3}\)?-?(\s?(CR|DR))?$/i;
+const CURRENCY_CODE = '(?:KWD|KD|USD|SAR|AED|EUR|GBP|د\\.?ك)';
+const MONEY_TOKEN = new RegExp(`^(?:${CURRENCY_CODE}\\s*)?[-(]?\\d[\\d,]*\\.\\d{2,3}\\)?-?(?:\\s*${CURRENCY_CODE})?(?:\\s?(?:CR|DR))?$`, 'i');
+const LONE_CURRENCY = new RegExp(`^${CURRENCY_CODE}$`, 'i');
+const OPENING_BALANCE = /(?:opening balance|balance brought forward|brought forward|الرصيد الافتتاحي|رصيد افتتاحي)[^\d-]*(-?[\d,]+\.\d{2,3})/i;
+const INCOME_WORDS = /salary|payroll|deposit|refund|transfer from|incoming|راتب|ايداع|إيداع/i;
 
 const CATEGORY_HINTS = [
   [/talabat|deliveroo|carriage|restaurant|cafe|coffee|starbucks|mcdonald|kfc|burger|pizza|bakery|shawarma/, 'Dining out'],
@@ -137,7 +141,7 @@ function findHeader(rows) {
 }
 
 /* When the file has a running balance, the balance tells us for sure if money came in or went out. */
-function typesFromBalance(entries) {
+function typesFromBalance(entries, opening) {
   const near = (a, b) => Math.abs(a - b) < MONEY_TOLERANCE;
   const delta = (entry, other) => (other && entry.balance != null && other.balance != null ? entry.balance - other.balance : null);
   const fits = (entry, other) => { const d = delta(entry, other); return d != null && near(Math.abs(d), entry.amount); };
@@ -145,15 +149,22 @@ function typesFromBalance(entries) {
   const fitsNext = entries.filter((e, i) => fits(e, entries[i + 1])).length;
   const step = fitsPrev >= fitsNext ? -1 : 1;
   return entries.map((entry, i) => {
-    const other = entries[i + step];
+    /* The oldest entry has no earlier row to compare with, so it is compared with the opening balance. */
+    const other = entries[i + step] || (opening != null ? { balance: opening } : null);
     if (!fits(entry, other)) return entry;
     return { ...entry, type: delta(entry, other) < 0 ? 'expense' : 'income' };
   });
 }
 
-function finishEntries(rawEntries) {
+function openingBalanceIn(text) {
+  const found = String(text).match(OPENING_BALANCE);
+  return found ? parseMoney(found[1]).value : null;
+}
+
+function finishEntries(rawEntries, opening = null) {
   const hasDirection = rawEntries.some((e) => e.isSure);
-  const typed = typesFromBalance(rawEntries.map((e) => ({ ...e, type: e.type || (hasDirection ? 'income' : 'expense') })));
+  const guess = (e) => (INCOME_WORDS.test(e.desc) || hasDirection ? 'income' : 'expense');
+  const typed = typesFromBalance(rawEntries.map((e) => ({ ...e, type: e.type || guess(e) })), opening);
   const entries = typed.map(({ isSure, ...entry }) => entry);
   const withBalance = entries.filter((e) => e.balance != null);
   let closing = null;
@@ -168,6 +179,7 @@ function rowsToEntries(rows) {
   const header = findHeader(rows);
   if (!header) return { entries: [], closing: null };
   const { map } = header;
+  const opening = rows.map((row) => openingBalanceIn(row.join(' '))).find((value) => value != null) ?? null;
   const raw = [];
   for (const row of rows.slice(header.index + 1)) {
     const date = parseDateCell(row[map.date]);
@@ -191,7 +203,7 @@ function rowsToEntries(rows) {
     const balance = map.balance != null ? parseMoney(row[map.balance]) : null;
     raw.push({ date, desc, amount, type, isSure, balance: balance ? balance.value : null });
   }
-  return finishEntries(raw);
+  return finishEntries(raw, opening);
 }
 
 /* ---------- PDF: text pieces with positions -> lines -> entries ---------- */
@@ -223,8 +235,10 @@ function pdfColumns(line) {
 function entriesFromPdfLines(items) {
   const raw = [];
   let columns = null;
+  let opening = null;
   for (const line of groupIntoLines(items)) {
     const text = line.map((item) => item.text).join(' ');
+    if (opening == null) opening = openingBalanceIn(westernDigits(text));
     columns = pdfColumns(line) || columns;
     const date = parseDateText(text.slice(0, 40));
     const numbers = line.filter((item) => MONEY_TOKEN.test(westernDigits(item.text)));
@@ -247,11 +261,11 @@ function entriesFromPdfLines(items) {
       isSure = true;
     }
     const desc = line
-      .filter((item) => !numbers.includes(item) && !parseDateText(item.text))
+      .filter((item) => !numbers.includes(item) && !parseDateText(item.text) && !LONE_CURRENCY.test(item.text))
       .map((item) => item.text).join(' ').replace(/\s+/g, ' ').trim().slice(0, DESC_LIMIT) || 'Statement entry';
     raw.push({ date, desc, amount: Math.abs(money.value), type, isSure, balance });
   }
-  return finishEntries(raw);
+  return finishEntries(raw, opening);
 }
 
 /* ---------- Sorting entries into categories ---------- */

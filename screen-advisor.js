@@ -44,11 +44,22 @@ async function sendToAdvisor(question, listEl) {
 function keySetupCard() {
   const input = h('input', { type: 'password', placeholder: 'sk-ant-…', autocomplete: 'off', 'aria-label': 'Anthropic API key', autocapitalize: 'off', spellcheck: 'false' });
   const error = h('p', { class: 'form-error', role: 'alert' });
-  const save = () => {
+  const save = async (event) => {
     const key = input.value.trim();
+    const button = event.currentTarget;
     if (!KEY_PATTERN.test(key)) { error.textContent = 'That does not look like an Anthropic key. It starts with sk-ant-'; return; }
-    App.commit({ ...App.state, ai: { ...App.state.ai, key } });
-    toast('AI advisor is on');
+    button.disabled = true;
+    button.textContent = 'Checking the key…';
+    error.textContent = '';
+    try {
+      const check = await verifyAiKey(key);
+      App.commit({ ...App.state, ai: { ...App.state.ai, key, model: check.model } });
+      toast('AI advisor is on and answering');
+    } catch (err) {
+      button.disabled = false;
+      button.textContent = 'Turn on';
+      error.textContent = err.message;
+    }
   };
   return h('section', { class: 'card gap ai-setup' },
     h('span', { class: 'glyph ink' }, icon('spark', 20)),

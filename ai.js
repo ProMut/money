@@ -10,6 +10,7 @@ const AI_MODELS = ['claude-fable-5-2', 'claude-opus-5-5'];
 const AI_MAX_TOKENS = 16000;
 const CHAT_KEEP = 30;
 const SNAPSHOT_ENTRIES = 60;
+const STATEMENT_TEXT_LIMIT = 120000;
 const KEY_PATTERN = /^sk-ant-[A-Za-z0-9_-]{20,}$/;
 
 const TONE = {
@@ -89,37 +90,82 @@ function friendlyAiError(err) {
   return err && err.isFriendly ? err.message : 'The AI could not answer that. Try again.';
 }
 
-function isModelUnavailable(err) {
-  const SDK = window.AnthropicSDK;
-  return err instanceof SDK.NotFoundError || err instanceof SDK.PermissionDeniedError
-    || (err instanceof SDK.BadRequestError && !/credit|billing/i.test(err.message));
-}
-
-/* Sends the question with a fresh snapshot. onText gets the answer piece by piece. */
-async function askAdvisor(question, onText) {
-  const { state } = App;
+/*
+ * One request to Claude, with fallbacks so a single unavailable model or setting does not
+ * break the advisor: preferred model first, then the next one; with the effort setting
+ * first, then without it.
+ */
+async function callClaude({ key, system, messages, onText, preferred }) {
   await loadScript(AI_LIBRARY);
-  const client = new window.AnthropicSDK({ apiKey: state.ai.key, dangerouslyAllowBrowser: true });
-  const history = state.ai.chat.slice(-CHAT_KEEP).map(({ role, content }) => ({ role, content }));
-  const messages = [...history, { role: 'user', content: `<snapshot>\n${JSON.stringify(buildSnapshot())}\n</snapshot>\n\n${question}` }];
-  const system = advisorSystemPrompt(state.profile, state.currency);
-  const models = state.ai.model ? [state.ai.model, ...AI_MODELS.filter((id) => id !== state.ai.model)] : AI_MODELS;
+  const SDK = window.AnthropicSDK;
+  const client = new SDK({ apiKey: key, dangerouslyAllowBrowser: true });
+  const models = preferred ? [preferred, ...AI_MODELS.filter((id) => id !== preferred)] : AI_MODELS;
+  const attempts = models.flatMap((model) => [{ model, output_config: { effort: 'medium' } }, { model }]);
+  const isBilling = (err) => err instanceof SDK.BadRequestError && /credit|billing/i.test(err.message);
+  const canTryNext = (err) => !isBilling(err)
+    && (err instanceof SDK.NotFoundError || err instanceof SDK.PermissionDeniedError || err instanceof SDK.BadRequestError);
 
   let failure = null;
-  for (const model of models) {
+  for (const attempt of attempts) {
     try {
-      const stream = client.messages.stream({ model, max_tokens: AI_MAX_TOKENS, system, messages, output_config: { effort: 'medium' } });
-      stream.on('text', (delta) => onText(delta));
+      const stream = client.messages.stream({ ...attempt, max_tokens: AI_MAX_TOKENS, system, messages });
+      if (onText) stream.on('text', (delta) => onText(delta));
       const final = await stream.finalMessage();
       if (final.stop_reason === 'refusal') {
         throw Object.assign(new Error('The AI declined to answer that one. Try asking it another way.'), { isFriendly: true });
       }
-      return { text: final.content.filter((block) => block.type === 'text').map((block) => block.text).join(''), model };
+      return { text: final.content.filter((block) => block.type === 'text').map((block) => block.text).join(''), model: attempt.model };
     } catch (err) {
       failure = err;
-      if (err.isFriendly || !isModelUnavailable(err)) break;
+      if (err.isFriendly || !canTryNext(err)) break;
     }
   }
-  console.error('Advisor request failed:', failure && failure.status ? `status ${failure.status}` : failure);
-  throw new Error(friendlyAiError(failure));
+  console.error('AI request failed:', failure && failure.status ? `status ${failure.status}` : failure);
+  throw Object.assign(new Error(friendlyAiError(failure)), { isKeyRejected: failure instanceof SDK.AuthenticationError });
+}
+
+/* Sends the question with a fresh snapshot. onText gets the answer piece by piece. */
+function askAdvisor(question, onText) {
+  const { state } = App;
+  const history = state.ai.chat.slice(-CHAT_KEEP).map(({ role, content }) => ({ role, content }));
+  return callClaude({
+    key: state.ai.key,
+    preferred: state.ai.model,
+    system: advisorSystemPrompt(state.profile, state.currency),
+    messages: [...history, { role: 'user', content: `<snapshot>\n${JSON.stringify(buildSnapshot())}\n</snapshot>\n\n${question}` }],
+    onText,
+  });
+}
+
+/* A tiny real request, so a new key is proven to work before it is saved. */
+function verifyAiKey(key) {
+  return callClaude({ key, system: 'Reply with the single word: ready', messages: [{ role: 'user', content: 'Are you there?' }] });
+}
+
+/*
+ * Backup reader for statements the built-in reader cannot understand.
+ * The statement text is sent to the AI, which returns the entries as JSON.
+ */
+async function aiReadStatement(text) {
+  const { state } = App;
+  const system = [
+    'You turn the raw text of a bank statement into data. Reply with JSON only: an array of objects, no words before or after.',
+    'Each object: {"date":"YYYY-MM-DD","desc":"short description","amount":positive number,"type":"expense" or "income","balance":number or null}.',
+    'Money leaving the account (debits, withdrawals, purchases, transfers out, fees) is "expense". Money arriving (credits, deposits, salary, transfers in) is "income".',
+    'Dates in the text are day first (DD/MM/YYYY). Skip opening balance, closing balance, totals and page headers. Keep the order of the statement. Never invent an entry.',
+  ].join('\n');
+  const result = await callClaude({ key: state.ai.key, preferred: state.ai.model, system, messages: [{ role: 'user', content: text.slice(0, STATEMENT_TEXT_LIMIT) }] });
+  const start = result.text.indexOf('[');
+  const end = result.text.lastIndexOf(']');
+  if (start < 0 || end <= start) return [];
+  let rows = [];
+  try {
+    rows = JSON.parse(result.text.slice(start, end + 1));
+  } catch (err) {
+    console.error('AI statement reply was not valid JSON:', err);
+    return [];
+  }
+  return (Array.isArray(rows) ? rows : []).filter((r) => isPlain(r) && isDate(r.date) && isAmount(r.amount) && r.amount > 0
+    && (r.type === 'expense' || r.type === 'income'))
+    .map((r) => ({ date: r.date, desc: String(r.desc || 'Statement entry').slice(0, MAX_TEXT), amount: roundMoney(r.amount), type: r.type, balance: isAmount(r.balance) ? r.balance : null }));
 }
