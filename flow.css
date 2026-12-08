@@ -83,3 +83,6 @@
 .send:disabled, .composer input:disabled { opacity: 0.4; }
 .ai-setup { display: flex; flex-direction: column; gap: 12px; }
 .setup-steps { margin: 0; padding-left: 1.3rem; color: var(--ink-2); line-height: 1.5; font-size: var(--text-sub); }
+
+.check-ok { color: var(--pos); font-weight: 600; font-size: var(--text-sub); text-align: center; line-height: 1.4; }
+.sheet .ob-warning { font-size: var(--text-sub); text-align: center; }

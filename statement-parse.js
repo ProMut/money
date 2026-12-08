@@ -19,9 +19,10 @@ const HEADER_WORDS = [
   ['amount', ['amount', 'المبلغ']],
   ['desc', ['description', 'details', 'narration', 'narrative', 'particulars', 'transaction', 'remarks', 'البيان', 'الوصف', 'التفاصيل']],
 ];
-const SKIP_LINE = /opening balance|closing balance|brought forward|carried forward|\btotal\b/i;
+const SKIP_LINE = /opening balance|closing balance|beginning balance|ending balance|previous balance|new balance|balance forward|brought forward|carried forward|\btotals?\b|الرصيد الختامي|الرصيد السابق|الرصيد الافتتاحي/i;
+const LEADING_DATE = /^\s*(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[-/.]\d{1,2}(?:[-/.]\d{2,4})?|\d{1,2}[-\s][A-Za-z]{3,9}(?:[-\s,]+\d{2,4})?)(?=\s|$)\s*/;
 const MONTH_NAMES = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-const CURRENCY_CODE = '(?:KWD|KD|USD|SAR|AED|EUR|GBP|د\\.?ك)';
+const CURRENCY_CODE = '(?:KWD|KD|USD|SAR|AED|EUR|GBP|د\\.?ك|\\$|£|€)';
 const MONEY_TOKEN = new RegExp(`^(?:${CURRENCY_CODE}\\s*)?[-(]?\\d[\\d,]*\\.\\d{2,3}\\)?-?(?:\\s*${CURRENCY_CODE})?(?:\\s?(?:CR|DR))?$`, 'i');
 const LONE_CURRENCY = new RegExp(`^${CURRENCY_CODE}$`, 'i');
 const OPENING_BALANCE = /(?:opening balance|balance brought forward|brought forward|الرصيد الافتتاحي|رصيد افتتاحي)[^\d-]*(-?[\d,]+\.\d{2,3})/i;
@@ -51,25 +52,69 @@ function buildDate(year, month, day) {
   return `${fullYear}-${pad2(month)}-${pad2(day)}`;
 }
 
-/* Kuwaiti statements put the day first, so 03/04/2026 is 3 April. */
-function parseDateText(raw) {
-  const text = cleanText(raw);
-  let m = text.match(/(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+const NO_STYLE = { monthFirst: false, year: null };
+const FUTURE_SLACK_DAYS = 45;
+const monthIndex = (word) => MONTH_NAMES.indexOf(word.slice(0, 3).toLowerCase()) + 1;
+
+/* a and b are the two numbers as written. Day first unless this statement is known to be month first,
+   or the numbers themselves make it obvious (a 13th month does not exist). */
+function numericDate(a, b, year, style) {
+  const isMonthFirst = style.monthFirst ? !(a > 12 && b <= 12) : (b > 12 && a <= 12);
+  return isMonthFirst ? buildDate(year, a, b) : buildDate(year, b, a);
+}
+
+/* A date written with its year. isAnchored: only at the very start of the text. */
+function fullDate(text, style, isAnchored) {
+  const at = isAnchored ? '^' : '';
+  let m = text.match(new RegExp(`${at}(\\d{4})[-/.](\\d{1,2})[-/.](\\d{1,2})`));
   if (m) return buildDate(+m[1], +m[2], +m[3]);
-  m = text.match(/(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})(?!\d)/);
-  if (m) return +m[2] > 12 && +m[1] <= 12 ? buildDate(+m[3], +m[1], +m[2]) : buildDate(+m[3], +m[2], +m[1]);
-  m = text.match(/(\d{1,2})[-/\s]([A-Za-z]{3,9})[-/\s,]+(\d{4}|\d{2})(?!\d)/);
-  if (m && MONTH_NAMES.includes(m[2].slice(0, 3).toLowerCase())) {
-    return buildDate(+m[3], MONTH_NAMES.indexOf(m[2].slice(0, 3).toLowerCase()) + 1, +m[1]);
-  }
-  m = text.match(/([A-Za-z]{3,9})\s+(\d{1,2}),?\s+(\d{4})/);
-  if (m && MONTH_NAMES.includes(m[1].slice(0, 3).toLowerCase())) {
-    return buildDate(+m[3], MONTH_NAMES.indexOf(m[1].slice(0, 3).toLowerCase()) + 1, +m[2]);
-  }
+  m = text.match(new RegExp(`${at}(\\d{1,2})[-/.](\\d{1,2})[-/.](\\d{4}|\\d{2})(?!\\d)`));
+  if (m) return numericDate(+m[1], +m[2], +m[3], style);
+  m = text.match(new RegExp(`${at}(\\d{1,2})[-/\\s]([A-Za-z]{3,9})[-/\\s,]+(\\d{4}|\\d{2})(?!\\d)`));
+  if (m && monthIndex(m[2])) return buildDate(+m[3], monthIndex(m[2]), +m[1]);
+  m = text.match(new RegExp(`${at}([A-Za-z]{3,9})\\s+(\\d{1,2}),?\\s+(\\d{4})`));
+  if (m && monthIndex(m[1])) return buildDate(+m[3], monthIndex(m[1]), +m[2]);
   return null;
 }
 
-function parseDateCell(value) {
+/* A date written without its year ("09/01", "3 Dec"), only at the start. The year comes from the statement. */
+function shortDate(text, style) {
+  if (!style.year) return null;
+  let date = null;
+  let m = text.match(/^(\d{1,2})[-/](\d{1,2})(?![-/.\d])/);
+  if (m) date = numericDate(+m[1], +m[2], style.year, style);
+  if (!date && (m = text.match(/^(\d{1,2})[-\s]([A-Za-z]{3,9})(?![A-Za-z])/)) && monthIndex(m[2])) date = buildDate(style.year, monthIndex(m[2]), +m[1]);
+  if (!date && (m = text.match(/^([A-Za-z]{3,9})\s+(\d{1,2})(?!\d)/)) && monthIndex(m[1])) date = buildDate(style.year, monthIndex(m[1]), +m[2]);
+  if (!date) return null;
+  /* December rows on a January statement belong to the year before. */
+  const limit = Date.now() + FUTURE_SLACK_DAYS * DAY_MS;
+  return Date.parse(date) > limit ? `${Number(date.slice(0, 4)) - 1}${date.slice(4)}` : date;
+}
+
+/* Kuwaiti statements put the day first, so 03/04/2026 is 3 April. */
+function parseDateText(raw, style = NO_STYLE) {
+  const text = cleanText(raw);
+  return fullDate(text, style, true) || shortDate(text, style) || fullDate(text, style, false);
+}
+
+/* Works out how one statement writes its dates: day first or month first, and the year short dates belong to. */
+function detectDateStyle(dateTexts, allText) {
+  let dayFirstProof = 0;
+  let monthFirstProof = 0;
+  for (const raw of dateTexts) {
+    const m = cleanText(raw).match(/^(\d{1,2})[-/.](\d{1,2})(?!\d)/);
+    if (m && +m[1] > 12) dayFirstProof += 1;
+    else if (m && +m[2] > 12) monthFirstProof += 1;
+  }
+  const dated = fullDate(cleanText(allText), NO_STYLE, false);
+  const bare = cleanText(allText).match(/(?<![\d.,])(20\d{2})(?![\d.,]\d)/);
+  return {
+    monthFirst: monthFirstProof > 0 && dayFirstProof === 0,
+    year: dated ? Number(dated.slice(0, 4)) : bare ? Number(bare[1]) : new Date().getFullYear(),
+  };
+}
+
+function parseDateCell(value, style = NO_STYLE) {
   if (value instanceof Date && !Number.isNaN(value.getTime())) {
     return buildDate(value.getFullYear(), value.getMonth() + 1, value.getDate());
   }
@@ -77,7 +122,7 @@ function parseDateCell(value) {
     const d = new Date(EXCEL_EPOCH_UTC + Math.floor(value) * DAY_MS);
     return buildDate(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
   }
-  return parseDateText(value);
+  return parseDateText(value, style);
 }
 
 /* Returns { value, marker } where value is signed and marker is 'CR', 'DR' or null. */
@@ -141,19 +186,41 @@ function findHeader(rows) {
 }
 
 /* When the file has a running balance, the balance tells us for sure if money came in or went out. */
-function typesFromBalance(entries, opening) {
-  const near = (a, b) => Math.abs(a - b) < MONEY_TOLERANCE;
-  const delta = (entry, other) => (other && entry.balance != null && other.balance != null ? entry.balance - other.balance : null);
-  const fits = (entry, other) => { const d = delta(entry, other); return d != null && near(Math.abs(d), entry.amount); };
-  const fitsPrev = entries.filter((e, i) => fits(e, entries[i - 1])).length;
-  const fitsNext = entries.filter((e, i) => fits(e, entries[i + 1])).length;
-  const step = fitsPrev >= fitsNext ? -1 : 1;
+const nearMoney = (a, b) => Math.abs(a - b) < MONEY_TOLERANCE;
+const balanceGap = (entry, other) => (other && entry.balance != null && other.balance != null ? entry.balance - other.balance : null);
+function fitsBalance(entry, other) {
+  const gap = balanceGap(entry, other);
+  return gap != null && nearMoney(Math.abs(gap), entry.amount);
+}
+
+/* -1 when the statement runs oldest first (compare with the row above), +1 when newest first. */
+function balanceStep(entries) {
+  const fitsPrev = entries.filter((e, i) => fitsBalance(e, entries[i - 1])).length;
+  const fitsNext = entries.filter((e, i) => fitsBalance(e, entries[i + 1])).length;
+  return fitsPrev >= fitsNext ? -1 : 1;
+}
+
+function typesFromBalance(entries, opening, step) {
   return entries.map((entry, i) => {
     /* The oldest entry has no earlier row to compare with, so it is compared with the opening balance. */
     const other = entries[i + step] || (opening != null ? { balance: opening } : null);
-    if (!fits(entry, other)) return entry;
-    return { ...entry, type: delta(entry, other) < 0 ? 'expense' : 'income' };
+    if (!fitsBalance(entry, other)) return entry;
+    return { ...entry, type: balanceGap(entry, other) < 0 ? 'expense' : 'income' };
   });
+}
+
+/* Counts entries that can be checked against the statement's own running balance, and those that do not add up. */
+function reconcile(entries, step) {
+  let checked = 0;
+  let mismatched = 0;
+  entries.forEach((entry, i) => {
+    const other = entries[i + step];
+    if (balanceGap(entry, other) == null) return;
+    checked += 1;
+    const expected = other.balance + (entry.type === 'income' ? entry.amount : -entry.amount);
+    if (!nearMoney(entry.balance, expected)) mismatched += 1;
+  });
+  return { checked, mismatched };
 }
 
 function openingBalanceIn(text) {
@@ -164,7 +231,8 @@ function openingBalanceIn(text) {
 function finishEntries(rawEntries, opening = null) {
   const hasDirection = rawEntries.some((e) => e.isSure);
   const guess = (e) => (INCOME_WORDS.test(e.desc) || hasDirection ? 'income' : 'expense');
-  const typed = typesFromBalance(rawEntries.map((e) => ({ ...e, type: e.type || guess(e) })), opening);
+  const step = balanceStep(rawEntries);
+  const typed = typesFromBalance(rawEntries.map((e) => ({ ...e, type: e.type || guess(e) })), opening, step);
   const entries = typed.map(({ isSure, ...entry }) => entry);
   const withBalance = entries.filter((e) => e.balance != null);
   let closing = null;
@@ -172,7 +240,7 @@ function finishEntries(rawEntries, opening = null) {
     const isAscending = entries[0].date <= entries[entries.length - 1].date;
     closing = (isAscending ? withBalance[withBalance.length - 1] : withBalance[0]).balance;
   }
-  return { entries, closing };
+  return { entries, closing, ...reconcile(entries, step) };
 }
 
 function rowsToEntries(rows) {
@@ -180,9 +248,11 @@ function rowsToEntries(rows) {
   if (!header) return { entries: [], closing: null };
   const { map } = header;
   const opening = rows.map((row) => openingBalanceIn(row.join(' '))).find((value) => value != null) ?? null;
+  const body = rows.slice(header.index + 1);
+  const style = detectDateStyle(body.map((row) => (typeof row[map.date] === 'string' ? row[map.date] : '')), rows.map((row) => row.join(' ')).join(' '));
   const raw = [];
   for (const row of rows.slice(header.index + 1)) {
-    const date = parseDateCell(row[map.date]);
+    const date = parseDateCell(row[map.date], style);
     if (!date) continue;
     const debit = map.debit != null ? parseMoney(row[map.debit]) : null;
     const credit = map.credit != null ? parseMoney(row[map.credit]) : null;
@@ -236,11 +306,14 @@ function entriesFromPdfLines(items) {
   const raw = [];
   let columns = null;
   let opening = null;
-  for (const line of groupIntoLines(items)) {
+  const lines = groupIntoLines(items);
+  const lineTexts = lines.map((line) => line.map((item) => item.text).join(' '));
+  const style = detectDateStyle(lineTexts, lineTexts.join(' '));
+  for (const line of lines) {
     const text = line.map((item) => item.text).join(' ');
     if (opening == null) opening = openingBalanceIn(westernDigits(text));
     columns = pdfColumns(line) || columns;
-    const date = parseDateText(text.slice(0, 40));
+    const date = parseDateText(text.slice(0, 40), style);
     const numbers = line.filter((item) => MONEY_TOKEN.test(westernDigits(item.text)));
     if (!date || !numbers.length || SKIP_LINE.test(text)) continue;
 
@@ -261,8 +334,9 @@ function entriesFromPdfLines(items) {
       isSure = true;
     }
     const desc = line
-      .filter((item) => !numbers.includes(item) && !parseDateText(item.text) && !LONE_CURRENCY.test(item.text))
-      .map((item) => item.text).join(' ').replace(/\s+/g, ' ').trim().slice(0, DESC_LIMIT) || 'Statement entry';
+      .filter((item) => !numbers.includes(item) && !LONE_CURRENCY.test(item.text))
+      .map((item) => item.text).join(' ').replace(/\s+/g, ' ')
+      .replace(LEADING_DATE, '').replace(LEADING_DATE, '').trim().slice(0, DESC_LIMIT) || 'Statement entry';
     raw.push({ date, desc, amount: Math.abs(money.value), type, isSure, balance });
   }
   return finishEntries(raw, opening);
@@ -307,7 +381,7 @@ function withImportKeys(entries, existingKeys) {
 
 if (typeof module !== 'undefined') {
   module.exports = {
-    parseDateText, parseDateCell, parseMoney, parseCsv, rowsToEntries, entriesFromPdfLines,
+    parseDateText, parseDateCell, detectDateStyle, parseMoney, parseCsv, rowsToEntries, entriesFromPdfLines,
     normalizeDesc, guessCategory, withImportKeys,
   };
 }

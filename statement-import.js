@@ -99,7 +99,7 @@ async function handleStatement(file) {
     if (twin >= 0) byHand.splice(twin, 1);
     return { ...entry, ...guessCategory(entry, state.rules, state.categories, state.sources), isTwin: twin >= 0 };
   });
-  openStatementReview(file.name, guessed, skipped, result.closing);
+  openStatementReview(file.name, guessed, skipped, result.closing, result);
 }
 
 const choiceValue = (type, category) => `${type === 'income' ? 'i' : 'e'}:${category}`;
@@ -115,7 +115,7 @@ function categorySelect(entry, onPick) {
   return select;
 }
 
-function openStatementReview(fileName, entries, skipped, closing) {
+function openStatementReview(fileName, entries, skipped, closing, check = {}) {
   const sheet = document.getElementById('sheet');
   const state = App.state;
   const picks = entries.map((e) => (e.isTwin ? SKIP : choiceValue(e.type, e.category)));
@@ -159,6 +159,9 @@ function openStatementReview(fileName, entries, skipped, closing) {
   h('div', { class: 'grabber' }),
   h('h2', { class: 'sheet-title' }, `${entries.length} new ${entries.length === 1 ? 'entry' : 'entries'}`),
   h('p', { class: 'sheet-note' }, `From ${fileName}.${skippedNote}${sampleNote} Check the categories, then add.`),
+  check.checked > 0 && h('p', { class: check.mismatched ? 'ob-warning' : 'check-ok' }, check.mismatched
+    ? `${check.mismatched} of ${check.checked} entries do not add up with the statement's own balance. Check those amounts before adding.`
+    : `Checked against the statement's running balance: all ${check.checked} entries add up.`),
   h('div', { class: 'group' }, rows),
   balanceSelect && h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Is the closing balance all your spendable money?'), balanceSelect),
   h('p', { class: 'privacy' }, 'Read on this device. The file itself is not uploaded anywhere.'),
