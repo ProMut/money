@@ -1,0 +1,58 @@
+/* Design tokens. iPhone first: iOS grouped background, white cards, system type. */
+:root {
+  --bg: #f2f2f7;
+  --surface: #ffffff;
+  --ink: #1c1c1e;
+  --ink-2: #6c6c70;
+  --ink-3: #aeaeb2;
+  --line: rgba(60, 60, 67, 0.13);
+  --fill: rgba(120, 120, 128, 0.12);
+  --fill-strong: rgba(120, 120, 128, 0.22);
+  --glass: rgba(255, 255, 255, 0.74);
+  --glass-edge: rgba(255, 255, 255, 0.9);
+  --pos: #2f7d55;
+  --neg: #c2483f;
+  --shadow-float: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 10px 34px rgba(0, 0, 0, 0.14);
+
+  /* Category tones: the iOS hues, turned down so nothing shouts */
+  --c0: #5b7ba6; --c1: #6fa287; --c2: #cf965a; --c3: #7e86b8; --c4: #b47a9b; --c5: #bfa24a;
+  --c6: #c4706b; --c7: #5fa3ad; --c8: #8c79b5; --c9: #4a4a4f; --c10: #9a9aa0;
+  --s0: #4e9a72; --s1: #5fa3ad; --s2: #7e86b8; --s3: #8e8e93; --s4: #aeaeb2;
+
+  --radius-card: 24px;
+  --radius-control: 14px;
+  --pad-card: 18px;
+  --pad-page: 16px;
+  --tap: 44px;
+  --text-title: 2.125rem;   /* iOS large title, 34 */
+  --text-section: 1.375rem; /* iOS title 2, 22 */
+  --text-body: 1.0625rem;   /* iOS body, 17 */
+  --text-sub: 0.9375rem;    /* 15 */
+  --text-foot: 0.8125rem;   /* 13 */
+  --text-hero: clamp(3rem, 15.5vw, 4.5rem);
+  --duration-fast: 150ms;
+  --duration-normal: 320ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  /* System fonts on purpose: on iPhone these are San Francisco and SF Rounded, Apple's own. */
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-round: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #000000;
+    --surface: #1c1c1e;
+    --ink: #ffffff;
+    --ink-2: #9d9da4;
+    --ink-3: #5c5c61;
+    --line: rgba(84, 84, 88, 0.6);
+    --fill: rgba(120, 120, 128, 0.24);
+    --fill-strong: rgba(120, 120, 128, 0.4);
+    --glass: rgba(44, 44, 46, 0.74);
+    --glass-edge: rgba(255, 255, 255, 0.12);
+    --pos: #6fcf97;
+    --neg: #ef7f73;
+    --shadow-float: 0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 10px 34px rgba(0, 0, 0, 0.5);
+    --c9: #77777d;
+  }
+}
