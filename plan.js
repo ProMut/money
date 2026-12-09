@@ -27,10 +27,11 @@ function goalNeed(goal, nowKey, paidThisMonth) {
   return { perMonth, remaining: Math.max(0, perMonth - paidThisMonth), isDone: goal.saved >= goal.target };
 }
 
-/* Money available now: the last known amount, moved by every entry dated after it. */
+/* Money available now: the last known amount, moved by every entry dated after it.
+   Entries marked isBeforeCash were already paid when that amount was given, so they do not move it. */
 function cashAvailable(cash, transactions) {
   return transactions.reduce((total, t) => {
-    if (t.date <= cash.date) return total;
+    if (t.date <= cash.date || t.isBeforeCash) return total;
     return t.type === 'income' ? total + t.amount : total - t.amount;
   }, cash.amount);
 }
@@ -49,7 +50,7 @@ function monthCommitments({ bills, debts, goals, monthEntries, nowKey }) {
   };
   const isFree = (t) => !t.billId && !t.debtId;
 
-  const fromBills = [...bills].sort((a, b) => a.day - b.day).map((bill) => {
+  const fromBills = [...bills].sort((a, b) => (a.day ?? 32) - (b.day ?? 32)).map((bill) => {
     const payment = take((t) => t.billId === bill.id)
       || take((t) => isFree(t) && t.category === bill.category && amountsMatch(t.amount, bill.amount));
     return {

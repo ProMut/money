@@ -78,7 +78,8 @@ function uploadCell() {
 
 function dueText(c) {
   if (c.kind === 'goal') return 'For your goal';
-  if (c.day == null) return 'Debt payment';
+  if (c.kind === 'debt') return 'Debt payment';
+  if (c.day == null) return 'This month';
   const day = Math.min(c.day, daysInMonth(currentMonth()));
   const gap = day - new Date().getDate();
   if (gap < 0) return 'Overdue';

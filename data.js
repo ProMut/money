@@ -89,7 +89,7 @@ function isValidState(s) {
     s.debts.every((d) => isPlain(d) && isText(d.id) && isText(d.name) && isText(d.lender || '')
       && isAmount(d.original) && isAmount(d.remaining) && isAmount(d.monthly)),
     s.bills.every((b) => isPlain(b) && isText(b.id) && isText(b.name) && isText(b.category)
-      && isAmount(b.amount) && b.amount >= 0 && Number.isInteger(b.day) && b.day >= 1 && b.day <= 31),
+      && isAmount(b.amount) && b.amount >= 0 && (b.day === null || (Number.isInteger(b.day) && b.day >= 1 && b.day <= 31))),
     s.goals.every((g) => isPlain(g) && isText(g.id) && isText(g.name) && isAmount(g.target) && g.target > 0
       && isAmount(g.saved) && isMonth(g.due)),
     isPlain(s.limits) && Object.values(s.limits).every((v) => isAmount(v) && v >= 0),

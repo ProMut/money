@@ -280,7 +280,7 @@ function openBill(existing, isPaid) {
     fields: [
       { name: 'name', type: 'text', label: 'What is it', value: bill.name, placeholder: 'Rent', autofocus: !existing },
       { name: 'amount', type: 'amount', label: `Amount each month (${App.currency().symbol})`, value: bill.amount, placeholder: '0' },
-      { name: 'day', type: 'number', label: 'Day of the month it is due', value: bill.day, placeholder: '1' },
+      { name: 'day', type: 'number', label: 'Day of the month it is due (optional)', value: bill.day ?? '', placeholder: 'Any day' },
       { name: 'category', type: 'choice', label: 'Category', value: bill.category },
     ],
     onChange: (v, refs) => {
@@ -290,10 +290,10 @@ function openBill(existing, isPaid) {
     },
     onSubmit: (v) => {
       const amount = parseAmount(v.amount);
-      const day = Number(v.day);
+      const day = v.day === '' ? null : Number(v.day);
       if (!v.name) return 'Give the bill a name.';
       if (!(amount > 0)) return 'Enter an amount above zero.';
-      if (!Number.isInteger(day) || day < 1 || day > 31) return 'The day must be between 1 and 31.';
+      if (day !== null && (!Number.isInteger(day) || day < 1 || day > 31)) return 'The day must be between 1 and 31, or left empty.';
       if (!v.category) return 'Pick a category.';
       const state = App.state;
       const known = state.categories.find((name) => name.toLowerCase() === v.category.toLowerCase());

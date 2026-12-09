@@ -138,7 +138,7 @@ function guidanceFor(m, plan) {
     incomeThisMonth: m.income,
     owedTotal: state.debts.reduce((total, d) => total + d.remaining, 0),
     limitsOver: limitsOver(m),
-    overdue: plan.commitments.filter((c) => c.kind === 'bill' && !c.isPaid && Math.min(c.day, daysInMonth(m.key)) < dayOfMonth),
+    overdue: plan.commitments.filter((c) => c.kind === 'bill' && c.day != null && !c.isPaid && Math.min(c.day, daysInMonth(m.key)) < dayOfMonth),
     staleDays: staleDays(),
   });
 }
