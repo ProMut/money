@@ -177,28 +177,46 @@ button.cell:active { background: var(--fill); }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
-/* ---------- The brand on the dashboard: the key number lives on the lime card, with the coin watching it. ---------- */
+/* ---------- Today: a board of tiles. The big one is the number that matters. ---------- */
 .figure, .stat-value { font-family: var(--font-display); font-variation-settings: "opsz" 96; }
-.hero { position: relative; overflow: hidden; }
-.hero.is-brand, .hero.is-short {
-  color: #0b0b0b; --ink: #0b0b0b; --ink-2: rgba(0, 0, 0, 0.64); --ink-3: rgba(0, 0, 0, 0.4); --line: rgba(0, 0, 0, 0.16); --fill: rgba(0, 0, 0, 0.1); --surface: #fff; --pos: #0b0b0b;
-  background: linear-gradient(160deg, #e6ff7a 0%, var(--lime) 42%, var(--lime-deep) 100%);
+.board { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tile { background: var(--surface); border-radius: 26px; padding: 16px 18px 18px; min-width: 0; }
+.tile-label { font-size: var(--text-sub); font-weight: 600; color: var(--ink-2); }
+.tile-value { font-family: var(--font-display); font-variation-settings: "opsz" 96; font-size: clamp(1.5rem, 7.4vw, 2rem); font-weight: 800; letter-spacing: -0.035em; line-height: 1.05; margin-top: 10px; white-space: nowrap; }
+.tile-sub { font-size: var(--text-foot); color: var(--ink-2); margin-top: 4px; }
+.tile-ink { background: var(--ink); color: var(--bg); }
+.tile-ink .tile-label, .tile-ink .tile-sub { color: color-mix(in srgb, var(--bg) 62%, var(--ink)); }
+.tile-main {
+  grid-column: 1 / -1; padding: 20px 20px 22px; border-radius: 30px; color: var(--black);
+  --ink: #0b0b0b; --ink-2: rgba(0, 0, 0, 0.64); --ink-3: rgba(0, 0, 0, 0.42);
+  background: linear-gradient(165deg, #e9ff86 0%, var(--lime) 40%, var(--lime-deep) 100%);
 }
-.hero.is-short { background: linear-gradient(160deg, #ffe3ec 0%, #ffc9da 100%); --neg: #b0123f; }
-.hero .pill.soft { background: #0b0b0b; color: #fff; }
-.hero-coin-tap { position: absolute; top: 12px; right: 12px; width: 54px; height: 54px; -webkit-tap-highlight-color: transparent; filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.18)); }
-.hero .label { padding-right: 64px; }
-.fab { background: var(--lime); color: #0b0b0b; }
+.tile-main.is-short { background: linear-gradient(165deg, #ffe3ec 0%, #ffc4d6 100%); --neg: #b0123f; }
+.tile-main .figure { font-size: clamp(3.5rem, 19vw, 5.5rem); font-weight: 800; letter-spacing: -0.05em; margin: 10px 0 0; }
+.tile-note { color: var(--ink-2); font-weight: 500; line-height: 1.35; margin-top: 12px; max-width: 22em; }
+.tile-action { display: inline-flex; align-items: center; gap: 6px; margin-top: 16px; background: #0b0b0b; color: #fff; height: 42px; padding: 0 18px; }
 
-/* ---------- The brand on the other tabs: lime marks the active choice, the coin is the advisor's face. ---------- */
+/* What is due: cards in a row that scrolls sideways. */
+.strip { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding-left: var(--pad-page); margin: 0 calc(var(--pad-page) * -1); padding: 0 var(--pad-page) 4px; scrollbar-width: none; }
+.strip::-webkit-scrollbar { display: none; }
+.due { flex: none; width: 148px; min-height: 152px; scroll-snap-align: start; background: var(--surface); border-radius: 24px; padding: 14px; display: flex; flex-direction: column; align-items: flex-start; text-align: left; border: 2px solid var(--edge); border-bottom-width: 5px; transition: transform 80ms var(--ease-out), border-bottom-width 80ms var(--ease-out); }
+.due:active { transform: translateY(3px); border-bottom-width: 2px; }
+.due-top { display: flex; align-items: center; justify-content: space-between; width: 100%; }
+.due-name { font-weight: 600; margin-top: auto; padding-top: 14px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.due-amount { font-family: var(--font-display); font-variation-settings: "opsz" 96; font-size: 1.375rem; font-weight: 800; letter-spacing: -0.03em; margin-top: 2px; }
+.due-when { font-size: var(--text-foot); color: var(--ink-2); margin-top: 2px; }
+.due.is-done { opacity: 0.5; }
+.due.is-add { justify-content: flex-start; border-style: dashed; background: none; }
+.due.is-add .due-name { color: var(--ink-2); }
+
+.fab { background: var(--lime); color: #0b0b0b; box-shadow: 0 5px 0 var(--lime-edge), var(--shadow-float); }
+.fab:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--lime-edge); }
+
+/* ---------- The brand on the other tabs: lime marks the active choice, and the main actions. ---------- */
 :root { --lime-strong: #8fc71a; }
 @media (prefers-color-scheme: dark) { :root { --lime-strong: #d2f95c; } }
 .seg button[aria-pressed="true"] { background: var(--lime); color: #0b0b0b; box-shadow: none; }
 .meter.good .meter-fill { background: var(--lime-strong); }
 .debt-buttons .pill:not(.soft) { background: var(--lime); color: #0b0b0b; }
 .debt-top .cell-value { font-family: var(--font-display); font-variation-settings: "opsz" 60; font-weight: 700; }
-.bubble.is-assistant { position: relative; margin-left: 40px; max-width: calc(88% - 40px); }
-.bubble.is-assistant::before { content: ""; position: absolute; left: -40px; bottom: 0; width: 32px; height: 32px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3CradialGradient id='f' cx='36%25' cy='30%25' r='85%25'%3E%3Cstop offset='0' stop-color='%23fff'/%3E%3Cstop offset='.62' stop-color='%23f6f7ee'/%3E%3Cstop offset='1' stop-color='%23dfe3cf'/%3E%3C/radialGradient%3E%3ClinearGradient id='e' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23d5dbbd'/%3E%3Cstop offset='1' stop-color='%23a9b28a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Ccircle cx='52' cy='51' r='42' fill='url%28%23e%29'/%3E%3Ccircle cx='48' cy='48' r='42' fill='url%28%23f%29'/%3E%3Ccircle cx='48' cy='48' r='33' fill='none' stroke='rgba%2860%2C70%2C20%2C.1%29' stroke-width='1.5'/%3E%3Cellipse cx='38.5' cy='46' rx='4.1' ry='6.2' fill='%230b0b0b'/%3E%3Cellipse cx='57.5' cy='46' rx='4.1' ry='6.2' fill='%230b0b0b'/%3E%3Ccircle cx='39.9' cy='43.6' r='1.3' fill='%23fff'/%3E%3Ccircle cx='58.9' cy='43.6' r='1.3' fill='%23fff'/%3E%3C/svg%3E") center / contain no-repeat; }
 .asks .pill.soft { background: none; box-shadow: inset 0 0 0 1.5px var(--ink-3); height: 40px; }
-.ask-coin { width: 72px; height: 72px; }
-.ai-setup .ask-coin { width: 56px; height: 56px; }

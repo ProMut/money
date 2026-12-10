@@ -81,11 +81,64 @@ function bound(target, key, label, attrs = {}) {
 
 const textField = (target, key, label, attrs) => h('div', { class: 'field ob-text' }, bound(target, key, label, attrs));
 
-/* One large amount with the currency beside it, the way a calculator shows it. */
+/*
+ * Amounts are typed on the app's own keypad, the way a payment app does it: one large
+ * number on screen and big keys under it. No system keyboard covers the question.
+ * `padFields` lists the amounts on the current screen; `padActive` is the one the keys write to.
+ */
+const PAD_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'];
+const PAD_MAX_DIGITS = 9;
+let padFields = [];
+let padActive = null;
+
+const padText = (text) => {
+  if (text === '') return '0';
+  const [whole, decimals] = text.split('.');
+  const grouped = Number(whole || '0').toLocaleString('en-US');
+  return decimals === undefined ? grouped : `${grouped}.${decimals}`;
+};
+
+function padPress(key, d) {
+  const field = padActive;
+  if (!field) return;
+  const limit = CURRENCIES[d.currency].decimals;
+  let text = String(field.target[field.key] ?? '');
+  if (key === 'del') text = text.slice(0, -1);
+  else if (key === '.') { if (!text.includes('.')) text = (text || '0') + '.'; }
+  else {
+    const [whole, decimals] = text.split('.');
+    if (decimals !== undefined) { if (decimals.length < limit) text += key; }
+    else if (whole === '0') text = key;
+    else if (whole.length < PAD_MAX_DIGITS) text += key;
+  }
+  field.target[field.key] = text;
+  field.paint();
+}
+
 function moneyField(d, target, key, label, attrs = {}) {
-  return h('label', { class: 'ob-money' },
-    h('span', { class: 'ob-money-unit' }, CURRENCIES[d.currency].symbol),
-    bound(target, key, label, { inputmode: 'decimal', placeholder: '0', autofocus: true, ...attrs }));
+  const number = h('span', { class: 'amount-number' });
+  const el = h('button', { type: 'button', class: `amount${attrs.class ? ` ${attrs.class}` : ''}`, 'aria-label': label },
+    h('span', { class: 'amount-unit' }, CURRENCIES[d.currency].symbol), number);
+  const field = { target, key, el,
+    paint: () => {
+      const text = String(target[key] ?? '');
+      number.textContent = padText(text);
+      el.classList.toggle('is-empty', text === '');
+      el.setAttribute('aria-pressed', String(padActive === field));
+    } };
+  el.addEventListener('click', () => { padActive = field; padFields.forEach((f) => f.paint()); });
+  padFields.push(field);
+  if (!padActive) padActive = field;
+  field.paint();
+  return el;
+}
+
+function keypad(d) {
+  const label = (key) => (key === 'del' ? 'Delete' : key === '.' ? 'Decimal point' : key);
+  return h('div', { class: 'pad', role: 'group', 'aria-label': 'Number keys' }, PAD_KEYS.map((key) => h('button', {
+    type: 'button', class: `pad-key${key === 'del' ? ' is-del' : ''}`, 'aria-label': label(key),
+    onclick: () => padPress(key, d),
+  }, key === 'del' ? icon('back', 24) : key)));
 }
 
 function pickCards(target, key, options, repaint) {
@@ -246,7 +299,7 @@ function buildSteps(d) {
   const weak = WEAK_SPOTS.find((w) => w.value === d.weakSpot);
   const steps = [
     { id: 'welcome', kind: 'info', nextLabel: 'Get started', isWelcome: true,
-      title: 'Know what you can spend. Every day.', sub: 'bilyo sets aside your bills, debts and goals first. The rest is yours.',
+      title: 'Know what you can spend. Every day.', sub: 'Bills, debts and goals come out first. The rest is yours.',
       body: () => h('p', { class: 'ob-note ob-private' }, icon('lock', 15), 'Stays on this phone, locked with your passcode.'),
       check: () => null },
     { id: 'name', kind: 'typing', title: 'What should I call you?', sub: 'Your first name is enough.',
@@ -384,34 +437,20 @@ function stateFromDraft(d) {
 
 /* ---------- The welcome screen ---------- */
 
-/*
- * One calm stage in the brand colour with one character on it: the bilyo coin.
- * It rolls in, blinks, and its eyes follow a finger. Everything else stays quiet.
- * Pattern taken from real finance apps: one colour, one hero, one headline, one button.
- */
-const COIN_LOOK_RANGE = 7;
+/* One colour and one word, full screen. The name rises in letter by letter. */
+const WELCOME_COLOR = '#d2f95c';
 
-function welcomeStage() {
-  const id = `coin${++coinCount}`;
-  const { node: hero, eyes } = coinBody(id, 139, 141, 80);
-  const flat = (x, y, top, side) => svg('g', { class: 'coin-flat' },
-    svg('path', { d: `M${x - 46} ${y}v16a46 15 0 0 0 92 0v-16z`, fill: side }),
-    svg('ellipse', { cx: x, cy: y, rx: 46, ry: 15, fill: top }),
-    svg('ellipse', { cx: x, cy: y, rx: 35, ry: 10.5, fill: 'none', stroke: 'rgba(255,255,255,0.16)', 'stroke-width': 1.5 }));
-  const art = svg('svg', { viewBox: '0 0 320 250', class: 'stage-art', role: 'img', 'aria-label': 'A coin with eyes next to a small stack of coins' },
-    coinPaint(id),
-    svg('ellipse', { class: 'stage-shadow', cx: 152, cy: 232, rx: 92, ry: 9, filter: `url(#${id}-soft)` }),
-    svg('ellipse', { class: 'stage-shadow', cx: 258, cy: 236, rx: 54, ry: 7, filter: `url(#${id}-soft)` }),
-    svg('g', { class: 'coin-stack' },
-      flat(258, 212, '#fbfcf5', `url(#${id}-side)`), flat(254, 193, '#2e2e26', `url(#${id}-ink)`), flat(259, 174, '#fbfcf5', `url(#${id}-side)`)),
-    svg('g', { class: 'coin-toss' },
-      svg('circle', { cx: 263, cy: 111, r: 19, fill: '#c2206a' }),
-      svg('circle', { cx: 259, cy: 108, r: 19, fill: `url(#${id}-pink)` }),
-      svg('path', { d: 'M247 102a13 13 0 0 1 9-8', fill: 'none', stroke: '#fff', 'stroke-width': 2.4, 'stroke-linecap': 'round', opacity: 0.75 })),
-    svg('g', { class: 'coin-roll' }, hero));
-  const stage = h('div', { class: 'stage', onclick: () => coinHop(hero) }, h('p', { class: 'stage-name' }, 'bilyo'), art);
-  coinWatch(stage, art, eyes, COIN_LOOK_RANGE);
-  return stage;
+function welcomeHero() {
+  return h('p', { class: 'wordmark', 'aria-label': 'bilyo' },
+    [...'bilyo'].map((letter, i) => h('span', { 'aria-hidden': 'true', style: `--i:${i}` }, letter)));
+}
+
+/* The browser bars take the welcome colour while it shows, then go back to the app's own. */
+function paintChrome(color) {
+  document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+    if (!meta.dataset.own) meta.dataset.own = meta.content;
+    meta.content = color || meta.dataset.own;
+  });
 }
 
 /* ---------- Running the flow ---------- */
@@ -422,7 +461,6 @@ function startOnboarding() {
   let message = '';
   let direction = 'forward';
   let shownProgress = 0;
-  let shownIndex = 0;
 
   async function finish(button) {
     button.disabled = true;
@@ -432,19 +470,18 @@ function startOnboarding() {
     if (!isSaved) { message = 'Could not save on this device. Check that storage is allowed, then try again.'; paint(); return; }
     App.state = next;
     appEl.className = 'shell';
+    paintChrome(null);
     render();
     toast(next.pending.length ? `Welcome, ${next.profile.name}. Add your missing numbers when you can.` : `Welcome, ${next.profile.name}. Your plan is live.`);
   }
 
-  /* The coin rides the progress bar: it starts where it was on the last screen, then rolls to the new spot. */
-  function progressBarWithCoin(index, last) {
+  /* The bar starts where it was on the last screen, then grows to the new spot. */
+  function progressBar(index, last) {
     const target = index / last;
-    const bar = h('div', { class: 'ob-progress', role: 'progressbar', 'aria-label': 'Progress', 'aria-valuemin': 0, 'aria-valuemax': last, 'aria-valuenow': index, style: `--p:${shownProgress}; --turn:${shownIndex}` },
-      h('div', { class: 'ob-progress-track' }, h('span', {})),
-      h('span', { class: 'ob-progress-coin' }, coinBadge()));
-    requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.setProperty('--p', target); bar.style.setProperty('--turn', index); }));
+    const bar = h('div', { class: 'ob-progress', role: 'progressbar', 'aria-label': 'Progress', 'aria-valuemin': 0, 'aria-valuemax': last, 'aria-valuenow': index, style: `--p:${shownProgress}` },
+      h('span', {}));
+    requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.setProperty('--p', target); }));
     shownProgress = target;
-    shownIndex = index;
     return bar;
   }
 
@@ -457,8 +494,17 @@ function startOnboarding() {
     const shown = message;
     message = '';
     appEl.className = 'shell onboarding';
+    paintChrome(step.isWelcome ? WELCOME_COLOR : null);
+    padFields = [];
+    padActive = null;
+    const body = step.body(draft, () => { direction = 'none'; paint(); });
     appEl.replaceChildren(h('form', {
-      class: `ob is-${step.kind} from-${direction}${step.isWelcome ? ' is-welcome' : ''}`, novalidate: true,
+      onkeydown: (event) => {
+        if (!padFields.length || /^(INPUT|TEXTAREA)$/.test(event.target.tagName) || event.metaKey || event.ctrlKey) return;
+        const key = event.key === 'Backspace' ? 'del' : event.key;
+        if (PAD_KEYS.includes(key)) { event.preventDefault(); padPress(key, draft); }
+      },
+      class: `ob is-${step.kind} from-${direction}${step.isWelcome ? ' is-welcome' : ''}${padFields.length ? ' has-pad' : ''}`, novalidate: true,
       onsubmit: (event) => {
         event.preventDefault();
         message = step.check(draft) || '';
@@ -473,12 +519,12 @@ function startOnboarding() {
     },
     !step.isWelcome && h('div', { class: 'ob-top' },
       h('button', { type: 'button', class: 'circle', 'aria-label': 'Back', onclick: () => move(index - 1, 'back') }, icon('back', 20)),
-      progressBarWithCoin(index, steps.length - 1)),
+      progressBar(index, steps.length - 1)),
     h('div', { class: 'ob-stage' },
-      step.isWelcome && welcomeStage(),
+      step.isWelcome && welcomeHero(),
       h('h1', { class: 'ob-title' }, step.title),
       h('p', { class: 'ob-sub' }, step.sub),
-      h('div', { class: 'ob-body' }, step.body(draft, () => { direction = 'none'; paint(); })),
+      h('div', { class: 'ob-body' }, body, padFields.length > 0 && keypad(draft)),
       h('p', { class: 'form-error', role: 'alert' }, shown)),
     h('div', { class: 'ob-foot' }, next,
       step.skip && h('button', { type: 'button', class: 'link-quiet', onclick: () => { step.skip(draft); move(index + 1, 'forward'); } }, step.skipLabel))));

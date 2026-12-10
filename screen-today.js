@@ -23,52 +23,71 @@ function pastInsight(m) {
     change !== 0 && [', ', h('b', {}, `${Math.abs(change)}% ${change < 0 ? 'less' : 'more'}`), ` than in ${monthName(prev.key)}`], '.');
 }
 
-function safeInsight(plan) {
-  const days = `${plan.daysLeft} ${plan.daysLeft === 1 ? 'day' : 'days'}`;
-  if (plan.safe < 0) {
-    return h('p', { class: 'insight' }, 'You have ', h('b', {}, moneyRound(plan.available)), ' and ',
-      h('b', {}, moneyRound(plan.upcoming)), ' is still due this month.');
-  }
-  return h('p', { class: 'insight' }, 'About ', h('b', {}, `${moneyRound(plan.perDay)} a day`), ` for the next ${days}`,
-    plan.upcoming > 0 ? [', after keeping ', h('b', {}, moneyRound(plan.upcoming)), ' aside for what is due.'] : '.');
-}
-
 const stat = (label, value, tone = '') => h('div', {},
   h('p', { class: 'stat-label' }, label),
   h('p', { class: `stat-value ${tone}` }, value));
 
-function heroCard(m, plan) {
+/* A past month: what was left, with the spending line. */
+function heroCard(m) {
   const prev = metrics(shiftMonth(m.key, -1));
-  const slots = Math.max(daysInMonth(m.key), daysInMonth(prev.key));
-  const hasChart = m.spent > 0 || prev.spent > 0;
   const savedRate = m.income > 0 ? Math.round((m.net / m.income) * 100) : null;
-  const tone = !plan ? '' : hasPending(['cash']) ? ' is-brand' : plan.safe < 0 ? ' is-short' : ' is-brand';
-  const coin = plan ? coinBadge('hero-coin') : null;
-  const card = h('section', { class: `card hero gap${tone}`, 'aria-labelledby': 'hero-title' },
-    coin && h('button', { type: 'button', class: 'hero-coin-tap', 'aria-hidden': 'true', tabindex: '-1', onclick: () => coinHop(coin.firstElementChild.nextElementSibling) }, coin),
-    h('h2', { class: 'label', id: 'hero-title' }, plan ? 'Safe to spend' : `Left over in ${monthName(m.key)}`),
-    plan && hasPending(['cash'])
-      ? [h('p', { class: 'insight' }, 'This shows up once you add what you can spend right now.'),
-        h('button', { class: 'pill soft verdict-ask', onclick: openCash }, icon('plus', 16), 'Add it now')]
-      : [figure(plan ? plan.safe : m.net), plan ? safeInsight(plan) : pastInsight(m)],
-    plan && !hasPending(['cash']) && hasPending(['bill', 'debt', 'goal'])
-      && h('p', { class: 'insight' }, 'Some payments are not added yet, so the real number is lower.'),
-    hasChart && [
-      paceChart([
-        { values: runningSpend(m, m.days), className: 'now' },
-        { values: runningSpend(prev, daysInMonth(prev.key)), className: 'before' },
-      ], slots, `Spending so far in ${monthName(m.key)} compared with ${monthName(prev.key)}`),
-      h('div', { class: 'pace-key' },
-        h('span', {}, h('i', {}), `Spent in ${monthName(m.key)}`),
-        h('span', {}, h('i', { class: 'before' }), monthName(prev.key))),
-    ],
+  return h('section', { class: 'card hero gap', 'aria-labelledby': 'hero-title' },
+    h('h2', { class: 'label', id: 'hero-title' }, `Left over in ${monthName(m.key)}`),
+    figure(m.net),
+    pastInsight(m),
+    paceBlock(m, prev),
     h('div', { class: 'stats' },
       stat('In', moneyRound(m.income)),
       stat('Out', moneyRound(m.spent)),
-      plan ? stat('Still due', moneyRound(plan.upcoming))
-        : stat('Kept', savedRate == null ? '—' : `${savedRate}%`, savedRate > 0 ? 'pos' : '')));
-  if (coin) coinWatch(card, coin, coin.eyes, 4);
-  return card;
+      stat('Kept', savedRate == null ? '—' : `${savedRate}%`, savedRate > 0 ? 'pos' : '')));
+}
+
+function paceBlock(m, prev) {
+  if (!(m.spent > 0 || prev.spent > 0)) return null;
+  const slots = Math.max(daysInMonth(m.key), daysInMonth(prev.key));
+  return [
+    paceChart([
+      { values: runningSpend(m, m.days), className: 'now' },
+      { values: runningSpend(prev, daysInMonth(prev.key)), className: 'before' },
+    ], slots, `Spending so far in ${monthName(m.key)} compared with ${monthName(prev.key)}`),
+    h('div', { class: 'pace-key' },
+      h('span', {}, h('i', {}), `Spent in ${monthName(m.key)}`),
+      h('span', {}, h('i', { class: 'before' }), monthName(prev.key))),
+  ];
+}
+
+/*
+ * This month as a board of tiles instead of one long card: the number that matters
+ * is the big tile, and the four numbers that explain it sit under it, two by two.
+ */
+function board(m, plan) {
+  const isMissing = hasPending(['cash']);
+  const isShort = !isMissing && plan.safe < 0;
+  const days = `${plan.daysLeft} ${plan.daysLeft === 1 ? 'day' : 'days'}`;
+  const unpaid = plan.commitments.filter((c) => !c.isPaid).length;
+  const tile = (tone, label, value, sub) => h('div', { class: `tile ${tone}` },
+    h('p', { class: 'tile-label' }, label), h('p', { class: 'tile-value' }, value), h('p', { class: 'tile-sub' }, sub));
+  const main = h('section', { class: `tile tile-main${isShort ? ' is-short' : ''}`, 'aria-labelledby': 'hero-title' },
+    h('h2', { class: 'tile-label', id: 'hero-title' }, 'Safe to spend'),
+    isMissing
+      ? [h('p', { class: 'tile-note' }, 'Add what you can spend right now and this number shows up.'),
+        h('button', { class: 'pill tile-action', onclick: openCash }, icon('plus', 16), 'Add it now')]
+      : [figure(plan.safe),
+        h('p', { class: 'tile-note' }, isShort
+          ? `You have ${moneyRound(plan.available)} and ${moneyRound(plan.upcoming)} is still due this month.`
+          : plan.upcoming > 0 ? `After keeping ${moneyRound(plan.upcoming)} aside for what is due.` : 'Nothing else is due this month.'),
+        hasPending(['bill', 'debt', 'goal']) && h('p', { class: 'tile-note' }, 'Some payments are not added yet, so the real number is lower.')]);
+  const prev = metrics(shiftMonth(m.key, -1));
+  const pace = paceBlock(m, prev);
+  return [
+    h('div', { class: 'board gap' },
+      main,
+      tile('tile-ink', 'A day', isMissing || isShort ? '—' : moneyRound(plan.perDay), `for the next ${days}`),
+      tile('', 'Still due', moneyRound(plan.upcoming), unpaid ? `${unpaid} to pay` : 'All paid'),
+      tile('', 'In', moneyRound(m.income), monthName(m.key)),
+      tile('', 'Out', moneyRound(m.spent), monthName(m.key))),
+    pace && h('section', { class: 'card gap' }, h('p', { class: 'label' }, 'Spending this month'), pace),
+  ];
 }
 
 function uploadCell() {
@@ -103,26 +122,25 @@ function openCommitment(c) {
   else openGoalMoney(state.goals.find((g) => g.id === c.id), c.isPaid ? null : c.amount);
 }
 
-function commitmentCell(c) {
+/* What is due this month, as a row of cards to swipe through instead of a list. */
+function commitmentCard(c) {
   const isLate = !c.isPaid && dueText(c) === 'Overdue';
   const isLocked = c.kind === 'debt' && c.isPaid;
-  return h('button', { class: `cell${c.isPaid ? ' is-done' : ''}`, onclick: isLocked ? null : () => openCommitment(c),
+  return h('button', { class: `due${c.isPaid ? ' is-done' : ''}`, onclick: isLocked ? null : () => openCommitment(c),
     'aria-label': `${c.name}, ${money(c.amount)}, ${c.isPaid ? 'done' : dueText(c)}` },
-    glyph(c.kind === 'goal' ? 'saving' : 'expense', c.category),
-    h('span', { class: 'cell-body' },
-      h('p', { class: 'cell-title' }, c.name),
-      h('p', { class: `cell-sub${isLate ? ' late' : ''}` }, c.isPaid ? 'Done' : dueText(c))),
-    h('span', { class: 'cell-value' }, money(c.amount)),
-    c.isPaid ? h('span', { class: 'tick' }, icon('check', 18)) : h('span', { class: 'chev' }, icon('chevron', 18)));
+    h('span', { class: 'due-top' }, glyph(c.kind === 'goal' ? 'saving' : 'expense', c.category), c.isPaid && h('span', { class: 'tick' }, icon('check', 16))),
+    h('span', { class: 'due-name' }, c.name),
+    h('span', { class: 'due-amount' }, moneyRound(c.amount)),
+    h('span', { class: `due-when${isLate ? ' late' : ''}` }, c.isPaid ? 'Done' : dueText(c)));
 }
 
 function comingUp(plan) {
   const sorted = [...plan.commitments].sort((a, b) => Number(a.isPaid) - Number(b.isPaid));
   return [
     sectionHead('Coming up', plan.upcoming > 0 ? `${moneyRound(plan.upcoming)} due` : plan.commitments.length ? 'All done' : null),
-    h('div', { class: 'group' },
-      sorted.map(commitmentCell),
-      addCell('Add a monthly bill', () => openBill())),
+    h('div', { class: 'strip' },
+      sorted.map(commitmentCard),
+      h('button', { class: 'due is-add', onclick: () => openBill() }, h('span', { class: 'due-top' }, h('span', { class: 'glyph ink' }, icon('plus', 20))), h('span', { class: 'due-name' }, 'Add a bill'))),
   ];
 }
 
@@ -186,8 +204,8 @@ SCREENS.today = function todayScreen() {
     navBar(m.isCurrent ? `Today${first}` : monthName(m.key)),
     monthBar(),
     plan && pendingSection(),
+    plan ? board(m, plan) : heroCard(m),
     plan && verdictCard(guidanceFor(m, plan)),
-    heroCard(m, plan),
     uploadCell(),
     plan && comingUp(plan),
     sectionHead('Spending', moneyRound(m.spent)),
