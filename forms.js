@@ -26,6 +26,7 @@ function buildField(field) {
   const label = h('span', { class: 'field-label' }, field.label);
   if (field.type === 'choice') return buildChoiceField(field, label);
   const isAmount = field.type === 'amount';
+  if (isAmount && field.big) return buildPadField(field);
   const listId = field.list ? `list-${field.name}-${++fieldCounter}` : null;
   const datalist = listId ? h('datalist', { id: listId }) : null;
   const input = h('input', {
@@ -52,6 +53,17 @@ function buildField(field) {
   };
 }
 
+/* The one main amount on a form: a big number and the app's own keypad (see onboarding.js). */
+function buildPadField(field) {
+  const holder = { value: field.value === '' || field.value == null ? '' : String(field.value) };
+  const money = { currency: App.state.currency };
+  const display = moneyField(money, holder, 'value', field.label);
+  const pad = keypad(money);
+  const row = h('div', { class: 'field is-pad' }, display, pad);
+  pad.addEventListener('click', () => row.dispatchEvent(new Event('input', { bubbles: true })));
+  return { row, read: () => holder.value, setLabel: (text) => { display.setAttribute('aria-label', text); } };
+}
+
 /* Tappable category pills, plus a box to type a new one. */
 function buildChoiceField(field, label) {
   const grid = h('div', { class: 'choices', role: 'radiogroup', 'aria-label': field.label });
@@ -76,6 +88,8 @@ function buildChoiceField(field, label) {
 
 function openForm({ title, note, fields, submitLabel = 'Save', onSubmit, onDelete, deleteLabel = 'Delete', onChange, extra }) {
   const sheet = sheetEl();
+  padFields = [];
+  padActive = null;
   const refs = Object.fromEntries(fields.map((f) => [f.name, buildField(f)]));
   const values = () => Object.fromEntries(fields.map((f) => [f.name, refs[f.name].read()]));
   const error = h('p', { class: 'form-error', role: 'alert' });
@@ -92,6 +106,11 @@ function openForm({ title, note, fields, submitLabel = 'Save', onSubmit, onDelet
     oninput: () => {
       error.textContent = '';
       if (onChange) onChange(values(), refs);
+    },
+    onkeydown: (event) => {
+      if (!padFields.length || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) || event.metaKey || event.ctrlKey) return;
+      const key = event.key === 'Backspace' ? 'del' : event.key;
+      if (PAD_KEYS.includes(key)) { event.preventDefault(); padPress(key, { currency: App.state.currency }); form.dispatchEvent(new Event('input')); }
     },
   },
   h('div', { class: 'grabber' }),

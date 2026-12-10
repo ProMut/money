@@ -224,3 +224,46 @@
   .verdict.is-info, .verdict-steps li.is-info { --tone: #6c6c70; }
 }
 
+
+/* ---------- Forms: the main amount uses the same big number and keypad as sign-up. ---------- */
+.field.is-pad { gap: 0; }
+.sheet .amount { padding: 4px 0 8px; }
+.sheet .amount-number { font-size: clamp(2.75rem, 15vw, 4rem); }
+.sheet .pad { margin-top: 4px; padding-top: 0; }
+.sheet .pad-key { height: clamp(42px, 6.2vh, 54px); background: var(--fill); }
+.sheet .pad-key.is-del { background: none; }
+.sheet .btn.primary { background: var(--lime); color: var(--black); box-shadow: 0 4px 0 var(--lime-edge); margin-bottom: 4px; font-family: var(--font-display); font-weight: 700; transition: transform 80ms var(--ease-out), box-shadow 80ms var(--ease-out); }
+.sheet .btn.primary:active { transform: translateY(4px); box-shadow: 0 0 0 var(--lime-edge); }
+
+/* ---------- Activity, Plan and Advisor in the same build as Today. ---------- */
+.pills { display: flex; gap: 8px; margin-top: 12px; }
+.pill-choice { height: 40px; padding: 0 18px; border-radius: 999px; background: var(--surface); border: 2px solid var(--edge); border-bottom-width: 4px; font-weight: 600; font-size: var(--text-sub); transition: transform 80ms var(--ease-out), border-bottom-width 80ms var(--ease-out); }
+.pill-choice:active { transform: translateY(2px); border-bottom-width: 2px; }
+.pill-choice[aria-pressed="true"] { background: var(--lime); color: var(--black); border-color: var(--lime-edge); }
+.search-wrap { margin: 12px 0 0; }
+.search { height: 48px; border-radius: 16px; background: var(--surface); }
+.day { margin: 26px 4px 10px; font-family: var(--font-display); font-variation-settings: "opsz" 60; font-size: 1.25rem; font-weight: 700; letter-spacing: -0.02em; text-transform: none; color: var(--ink); align-items: baseline; }
+.day span:last-child { font-family: var(--font-display); font-size: var(--text-sub); color: var(--ink-2); font-weight: 600; }
+
+.tile-main.is-ink { --ink: inherit; background: var(--ink); color: var(--bg); --ink-2: color-mix(in srgb, var(--bg) 62%, var(--ink)); --ink-3: color-mix(in srgb, var(--bg) 45%, var(--ink)); }
+.tile-main.is-ink .figure { color: var(--bg); }
+.tile-main.is-ink .figure.is-neg { color: #ff7a70; }
+@media (prefers-color-scheme: dark) { .tile-main.is-ink .figure.is-neg { color: #c2281c; } }
+button.tile { text-align: left; border: 2px solid var(--edge); border-bottom-width: 5px; transition: transform 80ms var(--ease-out), border-bottom-width 80ms var(--ease-out); }
+button.tile:active { transform: translateY(3px); border-bottom-width: 2px; }
+.stack { display: flex; flex-direction: column; gap: 10px; }
+.plan-card { padding: 4px 4px 6px; border-radius: 26px; }
+.plan-card .debt-top .cell-title { font-family: var(--font-display); font-variation-settings: "opsz" 60; font-size: 1.25rem; font-weight: 700; letter-spacing: -0.02em; }
+.plan-card .debt-top .cell-value { font-size: 1.5rem; font-weight: 800; }
+.plan-card .meter.slim { height: 12px; margin-top: 12px; }
+.plan-card .debt-buttons .pill { height: 42px; padding: 0 20px; }
+.plan-card .debt-buttons .pill:not(.soft) { box-shadow: 0 4px 0 var(--lime-edge); margin-bottom: 4px; }
+.plan-card .debt-buttons .pill:not(.soft):active { transform: translateY(4px); box-shadow: none; }
+.add-card { display: flex; align-items: center; justify-content: center; gap: 8px; height: 60px; border-radius: 22px; border: 2px dashed var(--edge-strong); color: var(--ink-2); font-weight: 600; }
+
+.ask-title { font-family: var(--font-display); font-variation-settings: "opsz" 96; font-size: clamp(2.25rem, 11vw, 3rem); font-weight: 800; letter-spacing: -0.03em; word-spacing: 0.05em; line-height: 0.98; margin-top: 8px; max-width: 7em; }
+.ask-intro { gap: 10px; }
+.ask-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.ask-card { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; gap: 18px; min-height: 124px; padding: 16px; text-align: left; border-radius: 24px; background: var(--surface); border: 2px solid var(--edge); border-bottom-width: 5px; font-weight: 600; line-height: 1.25; transition: transform 80ms var(--ease-out), border-bottom-width 80ms var(--ease-out); }
+.ask-card:active { transform: translateY(3px); border-bottom-width: 2px; }
+.ask-card .icon { color: var(--ink-3); transform: rotate(45deg); }

@@ -39,7 +39,7 @@ function fillActivity(listEl) {
   listEl.replaceChildren(...[...days].flatMap(([date, list]) => {
     const spent = sumOf(list, 'expense');
     return [
-      h('p', { class: 'day' }, h('span', {}, dayLabel(date)), spent > 0 && h('span', {}, money(spent))),
+      h('p', { class: 'day' }, h('span', {}, dayLabel(date)), spent > 0 && h('span', {}, moneyRound(spent))),
       h('div', { class: 'group' }, list.map(entryCell)),
     ];
   }));
@@ -49,14 +49,20 @@ SCREENS.activity = function activityScreen() {
   const listEl = h('div', {});
   const filters = [['all', 'All'], ['expense', 'Spending'], ['income', 'Income']];
   fillActivity(listEl);
+  const m = metrics(view.month);
+  const count = m.list.filter((t) => t.type !== 'saving').length;
   return [
     navBar('Activity'),
     monthBar(),
+    h('div', { class: 'board gap' },
+      h('div', { class: 'tile tile-ink' }, h('p', { class: 'tile-label' }, 'Spent'), h('p', { class: 'tile-value' }, moneyRound(m.spent)), h('p', { class: 'tile-sub' }, `${count} ${count === 1 ? 'entry' : 'entries'} in ${monthName(m.key)}`)),
+      h('div', { class: 'tile' }, h('p', { class: 'tile-label' }, 'Came in'), h('p', { class: 'tile-value' }, moneyRound(m.income)), h('p', { class: 'tile-sub' }, m.income > 0 ? `${moneyRound(m.net)} left over` : 'Nothing logged yet'))),
     h('div', { class: 'search-wrap' },
       icon('search', 18),
       h('input', { class: 'search', type: 'search', placeholder: 'Search', 'aria-label': 'Search entries', value: view.query,
         oninput: (event) => { view.query = event.target.value; fillActivity(listEl); } })),
-    h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' }, filters.map(([value, label]) => h('button', {
+    h('div', { class: 'pills', role: 'group', 'aria-label': 'Show' }, filters.map(([value, label]) => h('button', {
+      class: 'pill-choice',
       'aria-pressed': String(view.filter === value),
       onclick: () => go({ filter: value }),
     }, label))),

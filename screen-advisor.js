@@ -93,8 +93,9 @@ SCREENS.advisor = function advisorScreen() {
     listEl.append(...state.ai.chat.map((message) => bubble(message.role, message.content)));
   } else {
     listEl.append(h('div', { class: 'ask-intro' },
-      h('p', { class: 'insight' }, 'Ask anything about your money. I see your numbers as they are right now.'),
-      h('div', { class: 'asks' }, QUICK_ASKS.map((text) => h('button', { class: 'pill soft', onclick: () => send(text) }, text)))));
+      h('h2', { class: 'ask-title' }, 'Ask about your money.'),
+      h('p', { class: 'insight' }, 'It sees your numbers as they are right now.'),
+      h('div', { class: 'ask-grid' }, QUICK_ASKS.map((text) => h('button', { class: 'ask-card', onclick: () => send(text) }, text, icon('send', 18))))));
   }
   const input = h('input', { type: 'text', placeholder: 'Can I afford…?', 'aria-label': 'Ask the advisor', value: advisorDraft, enterkeyhint: 'send', autocomplete: 'off',
     oninput: () => { advisorDraft = input.value; } });

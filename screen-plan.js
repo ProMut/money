@@ -86,44 +86,43 @@ function debtBlock(debt) {
         debt.remaining > 0 && h('button', { class: 'pill', onclick: () => openPayment(debt), 'aria-label': `Pay ${debt.name}` }, 'Pay'))));
 }
 
-function worthRows(available, inGoals, owed) {
-  const row = (label, value, tone = '') => h('div', { class: 'cell plain' },
-    h('span', { class: 'cell-body' }, h('p', { class: 'cell-title' }, label)),
-    h('span', { class: `cell-value ${tone}` }, money(value)));
-  return [
-    h('button', { class: 'cell plain', onclick: openCash, 'aria-label': 'Correct spendable money' },
-      h('span', { class: 'cell-body' }, h('p', { class: 'cell-title' }, 'Spendable money'), h('p', { class: 'cell-sub' }, hasPending(['cash']) ? 'Not added yet. Tap to add it' : 'Tap to correct it')),
-      h('span', { class: `cell-value${available < 0 ? ' neg' : ''}` }, money(available)),
-      h('span', { class: 'chev' }, icon('chevron', 18))),
-    inGoals > 0 && row('In your goals', inGoals),
-    state.accounts.map((a) => h('button', { class: 'cell plain', onclick: () => openAccount(a), 'aria-label': `Update ${a.name}` },
-      h('span', { class: 'cell-body' }, h('p', { class: 'cell-title' }, a.name)),
-      h('span', { class: `cell-value${a.balance < 0 ? ' neg' : ''}` }, money(a.balance)),
-      h('span', { class: 'chev' }, icon('chevron', 18)))),
-    owed > 0 && row('Debts', -owed, 'neg'),
-    addCell('Add another account', () => openAccount()),
-  ];
-}
-
 SCREENS.plan = function planScreen() {
   const available = cashAvailable(state.cash, state.transactions);
   const inGoals = state.goals.reduce((total, g) => total + g.saved, 0);
   const held = state.accounts.reduce((total, a) => total + a.balance, 0);
   const owed = state.debts.reduce((total, d) => total + d.remaining, 0);
   const monthly = state.debts.reduce((total, d) => (d.remaining > 0 ? total + d.monthly : total), 0);
+  const worth = available + inGoals + held - owed;
+  const tile = (tone, label, value, sub, onclick) => h(onclick ? 'button' : 'div', { class: `tile ${tone}`, onclick },
+    h('p', { class: 'tile-label' }, label), h('p', { class: 'tile-value' }, value), sub && h('p', { class: 'tile-sub' }, sub));
   return [
     navBar('Plan'),
-    yearCard(),
+    h('div', { class: 'board gap' },
+      h('section', { class: 'tile tile-main is-ink', 'aria-labelledby': 'worth-title' },
+        h('h2', { class: 'tile-label', id: 'worth-title' }, 'Net worth'),
+        figure(worth),
+        h('p', { class: 'tile-note' }, 'Everything you have, minus everything you owe.')),
+      tile('', 'Spendable', moneyRound(available), hasPending(['cash']) ? 'Not added yet. Tap to add' : 'Tap to correct', openCash),
+      tile('', 'In goals', moneyRound(inGoals), `${state.goals.length} ${state.goals.length === 1 ? 'goal' : 'goals'}`),
+      tile('', 'Owed', moneyRound(owed), monthly > 0 ? `${moneyRound(monthly)} a month` : 'No payments set'),
+      tile('', 'Other accounts', moneyRound(held), state.accounts.length ? 'Tap to add another' : 'Tap to add one', () => openAccount())),
     sectionHead('Goals', state.goals.length ? `${state.goals.length} running` : null),
-    h('div', { class: 'group' },
-      state.goals.map(goalBlock),
-      addCell('Add a goal', () => openGoal())),
+    h('div', { class: 'stack' },
+      state.goals.map((goal) => h('div', { class: 'card plan-card' }, goalBlock(goal))),
+      h('button', { class: 'add-card', onclick: () => openGoal() }, icon('plus', 20), 'Add a goal')),
     sectionHead('Debts', monthly > 0 ? `${moneyRound(monthly)} a month` : null),
     debtFreeCard(),
-    h('div', { class: 'group gap' },
-      state.debts.map(debtBlock),
-      addCell('Add debt', () => openDebt())),
-    sectionHead('Net worth', moneyRound(available + inGoals + held - owed)),
-    h('div', { class: 'group' }, worthRows(available, inGoals, owed)),
+    h('div', { class: 'stack gap' },
+      state.debts.map((debt) => h('div', { class: 'card plan-card' }, debtBlock(debt))),
+      h('button', { class: 'add-card', onclick: () => openDebt() }, icon('plus', 20), 'Add a debt')),
+    state.accounts.length > 0 && [
+      sectionHead('Other accounts'),
+      h('div', { class: 'group' }, state.accounts.map((a) => h('button', { class: 'cell plain', onclick: () => openAccount(a), 'aria-label': `Update ${a.name}` },
+        h('span', { class: 'cell-body' }, h('p', { class: 'cell-title' }, a.name)),
+        h('span', { class: `cell-value${a.balance < 0 ? ' neg' : ''}` }, money(a.balance)),
+        h('span', { class: 'chev' }, icon('chevron', 18))))),
+    ],
+    sectionHead('This year'),
+    yearCard(),
   ];
 };
