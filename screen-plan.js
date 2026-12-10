@@ -92,7 +92,7 @@ function worthRows(available, inGoals, owed) {
     h('span', { class: `cell-value ${tone}` }, money(value)));
   return [
     h('button', { class: 'cell plain', onclick: openCash, 'aria-label': 'Correct spendable money' },
-      h('span', { class: 'cell-body' }, h('p', { class: 'cell-title' }, 'Spendable money'), h('p', { class: 'cell-sub' }, 'Tap to correct it')),
+      h('span', { class: 'cell-body' }, h('p', { class: 'cell-title' }, 'Spendable money'), h('p', { class: 'cell-sub' }, hasPending(['cash']) ? 'Not added yet. Tap to add it' : 'Tap to correct it')),
       h('span', { class: `cell-value${available < 0 ? ' neg' : ''}` }, money(available)),
       h('span', { class: 'chev' }, icon('chevron', 18))),
     inGoals > 0 && row('In your goals', inGoals),

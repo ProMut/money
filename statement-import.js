@@ -201,6 +201,7 @@ function addStatementEntries(entries, picks, cashChoice, closing) {
     rules: learned,
     transactions: [...base.transactions, ...added],
     cash: cashChoice === 'set' ? { amount: closing, date: lastOnStatement } : base.cash,
+    pending: cashChoice === 'set' ? withoutPending(base, (p) => p.kind === 'cash') : pendingOf(base),
     profile: { ...base.profile, cashFromStatement: cashChoice === 'set' },
     lastImport: { date: todayStr(), count: added.length },
   });

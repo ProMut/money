@@ -123,6 +123,10 @@ function staleDays() {
 }
 
 function guidanceFor(m, plan) {
+  /* Without the spendable amount every figure below would be made up, so ask for it instead. */
+  if (hasPending(['cash'])) {
+    return { level: 'info', title: 'Add what you can spend right now', detail: 'Safe to spend cannot be worked out without it. It is under Numbers to add.', steps: [] };
+  }
   const today = todayStr();
   const dayOfMonth = new Date().getDate();
   const fixedCostIds = new Set(plan.commitments.map((c) => c.paidBy).filter(Boolean));

@@ -40,6 +40,7 @@ function advisorSystemPrompt(profile, currencyCode) {
     `About them, from their sign-up answers: ${about}`,
     `Tone: ${TONE[p.strictness] || TONE.strict}`,
     'Every message arrives with a <snapshot> of their real numbers, taken from the app at that moment. Base every figure on it and check your arithmetic before stating a total. If something you need is not in the snapshot, say what is missing and how to add it in the app, instead of guessing.',
+    'If the snapshot lists missingNumbers, the owner skipped those at sign-up and has not added them yet. They are not zero: treat anything that depends on them as unknown, say so, and tell them to add it under "Numbers to add" on the Today screen.',
     'The app defines "safe to spend" as spendable money minus the bills, debt payments and goal money still due this month. Use the same definition so your numbers match what they see on screen.',
     'Start with the verdict or the direct answer in one sentence. Then give at most three actions, each with an amount and a date or deadline. Stop there unless they ask for more detail.',
     `Write plain, everyday English in short sentences, with no finance jargon. They read this on a phone and the reply is shown as plain text, so do not use markdown symbols, headings or tables; simple lines starting with "- " are fine. Write amounts like "${CURRENCIES[currencyCode].symbol} 1,250".`,
@@ -62,6 +63,7 @@ function buildSnapshot() {
   return {
     today: todayStr(),
     currency: state.currency,
+    missingNumbers: pendingOf(state).map(pendingLabel),
     safeToSpend: { spendableMoney: tidy(plan.available), stillDueThisMonth: tidy(plan.upcoming), safe: tidy(plan.safe), perDay: tidy(plan.perDay), daysLeftInMonth: plan.daysLeft },
     appAdviceToday: { title: advice.title, detail: advice.detail, more: advice.steps.map((s) => s.title) },
     thisMonth: { income: tidy(m.income), spent: tidy(m.spent), movedToGoals: tidy(m.saved), spendingByCategory: parts('expense'), incomeBySource: parts('income') },

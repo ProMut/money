@@ -57,6 +57,10 @@ const toNumber = (text) => {
   return String(text).trim() === '' || !Number.isFinite(value) ? NaN : value;
 };
 const dueIn = (months) => shiftMonth(monthKey(todayStr()), months - 1);
+/* A number box left empty means the owner tapped "I don't have this now". */
+const SKIP_LABEL = 'I don\u2019t have this now';
+const isBlank = (text) => String(text ?? '').trim() === '';
+const known = (text) => { const value = toNumber(text); return Number.isNaN(value) ? 0 : value; };
 
 function newDraft() {
   return {
@@ -128,17 +132,39 @@ function switchRow(target, key, title, sub, repaint) {
 
 /* ---------- The plan the answers produce ---------- */
 
+const CUSHION_NAME = 'Safety cushion';
+const baselineKind = (d) => (d.incomeType === 'fixed' ? 'income' : 'slow');
+
+/* Every number the owner skipped, as the list the Today screen will ask for later. */
+function draftMissing(d) {
+  const clip = (text) => text.trim().slice(0, MAX_TEXT);
+  const hasCushion = draftPlan(d).goals.some((goal) => goal.name === CUSHION_NAME);
+  return [
+    isBlank(d.normalIncome) && { kind: 'income' },
+    d.incomeType !== 'fixed' && isBlank(d.lowIncome) && { kind: 'slow' },
+    isBlank(d.cash) && { kind: 'cash' },
+    ...d.bills.filter((b) => isBlank(b.amount)).map((b) => ({ kind: 'bill', name: clip(b.name), category: b.category })),
+    ...d.debts.filter((x) => isBlank(x.amount)).map((x) => ({ kind: 'debt', name: clip(x.name), monthly: known(x.monthly) })),
+    d.wantsCushion && !hasCushion && { kind: 'goal', name: CUSHION_NAME, due: dueIn(12), cushionMonths: d.cushionMonths },
+    d.wantsSave && !(known(d.saveAmount) > 0) && { kind: 'goal', name: clip(d.saveName), due: dueIn(d.saveIn) },
+    d.weakSpot && isBlank(d.weakLimit) && { kind: 'cap', category: d.weakSpot },
+  ].filter(Boolean);
+}
+
 function draftPlan(d) {
-  const baseline = d.incomeType === 'fixed' ? toNumber(d.normalIncome) : toNumber(d.lowIncome);
-  const bills = d.bills.reduce((total, b) => total + toNumber(b.amount), 0);
-  const owed = d.debts.reduce((total, x) => total + toNumber(x.amount), 0);
-  const debtPay = d.debts.reduce((total, x) => total + (toNumber(x.monthly) || 0), 0);
+  /* Skipped numbers count as zero here. draftMissing lists them so nothing is passed off as known. */
+  const baseline = d.incomeType === 'fixed' ? known(d.normalIncome) : known(d.lowIncome);
+  const bills = d.bills.reduce((total, b) => total + known(b.amount), 0);
+  const owed = d.debts.reduce((total, x) => total + known(x.amount), 0);
+  const debtPay = d.debts.reduce((total, x) => total + (isBlank(x.amount) ? 0 : known(x.monthly)), 0);
   const isDebtFreeOn = d.wantsDebtFree && owed > 0;
   const debtNeed = isDebtFreeOn ? Math.max(debtPay, owed / d.debtFreeIn) : debtPay;
+  /* The cushion is a number of months of bills, so it can only be sized once every bill and debt is known. */
+  const isCushionSizable = ![...d.bills, ...d.debts].some((item) => isBlank(item.amount));
   const goals = [
-    d.wantsCushion && { name: 'Safety cushion', target: d.cushionMonths * ((bills + debtPay) || baseline * 0.5), due: dueIn(12), months: 12 },
-    d.wantsSave && { name: d.saveName.trim(), target: toNumber(d.saveAmount), due: dueIn(d.saveIn), months: d.saveIn },
-  ].filter(Boolean);
+    d.wantsCushion && isCushionSizable && { name: CUSHION_NAME, target: d.cushionMonths * ((bills + debtPay) || baseline * 0.5), due: dueIn(12), months: 12 },
+    d.wantsSave && { name: d.saveName.trim(), target: known(d.saveAmount), due: dueIn(d.saveIn), months: d.saveIn },
+  ].filter((goal) => goal && goal.target > 0);
   const goalPay = goals.reduce((total, g) => total + g.target / g.months, 0);
   const living = baseline - bills - debtNeed - goalPay;
   return { baseline, bills, owed, debtPay, debtNeed, isDebtFreeOn, goals, goalPay, living, perDay: living / DAYS_PER_MONTH };
@@ -152,19 +178,32 @@ function planSummary(d) {
     h('span', { class: 'cell-body' }, h('p', { class: 'cell-title' }, label)),
     h('span', { class: `cell-value ${tone}` }, value));
   const split = STRICTNESS[d.strictness].split;
+  const missing = draftMissing(d);
+  const hasBaseline = !missing.some((item) => item.kind === baselineKind(d));
   return [
-    h('div', { class: 'card ob-hero' },
-      h('p', { class: 'label' }, p.living < 0 ? 'Short each month' : 'Your daily number'),
-      h('p', { class: `figure${p.living < 0 ? ' is-neg' : ''}` }, h('span', { class: 'unit' }, symbol), Math.abs(Math.round(p.living < 0 ? p.living : p.perDay)).toLocaleString('en-US')),
-      h('p', { class: 'insight' }, p.living < 0
-        ? 'The plan does not fit yet. Push a goal back or cut a bill. You can change both later under Plan.'
-        : 'Spend less than this each day and every bill, debt and goal is covered.')),
+    hasBaseline
+      ? h('div', { class: 'card ob-hero' },
+        h('p', { class: 'label' }, p.living < 0 ? 'Short each month' : 'Your daily number'),
+        h('p', { class: `figure${p.living < 0 ? ' is-neg' : ''}` }, h('span', { class: 'unit' }, symbol), Math.abs(Math.round(p.living < 0 ? p.living : p.perDay)).toLocaleString('en-US')),
+        h('p', { class: 'insight' }, p.living < 0
+          ? 'The plan does not fit yet. Push a goal back or cut a bill. You can change both later under Plan.'
+          : missing.length
+            ? 'This is from the numbers you gave. It will change when you add the rest.'
+            : 'Spend less than this each day and every bill, debt and goal is covered.'))
+      : h('div', { class: 'card ob-hero' },
+        h('p', { class: 'label' }, 'Your daily number'),
+        h('p', { class: 'insight' }, 'It shows up once you add your income. You can still open the app and log spending now.')),
     h('div', { class: 'group' },
-      line(d.incomeType === 'fixed' ? 'Coming in each month' : 'Planned on a slow month', show(p.baseline)),
+      line(d.incomeType === 'fixed' ? 'Coming in each month' : 'Planned on a slow month', hasBaseline ? show(p.baseline) : 'To add'),
       p.bills > 0 && line('Monthly payments', show(-p.bills)),
       p.debtNeed > 0 && line(p.isDebtFreeOn ? 'Debts, to be clear on time' : 'Debt payments', show(-p.debtNeed)),
       p.goalPay > 0 && line('Goals', show(-p.goalPay)),
-      line('Left to live on', show(p.living), p.living < 0 ? 'neg' : 'pos')),
+      hasBaseline && line('Left to live on', show(p.living), p.living < 0 ? 'neg' : 'pos')),
+    missing.length > 0 && [
+      h('p', { class: 'ob-label' }, 'Still to add'),
+      h('div', { class: 'group' }, missing.map((item) => line(pendingLabel(item), 'Later'))),
+      h('p', { class: 'ob-note' }, 'They wait for you at the top of the Today screen. Tap one when you have the number.'),
+    ],
     d.incomeType !== 'fixed' && h('p', { class: 'ob-note' }, `In a good month, the extra is split before it disappears: ${split[0]}% debts, ${split[1]}% goals, ${split[2]}% yours.`),
     h('p', { class: 'ob-note' }, 'On iPhone: tap Share, then Add to Home Screen. It opens like an app and keeps your data.'),
   ];
@@ -181,6 +220,7 @@ function billStep(bill) {
     sub: bill.isCustom ? 'Name it, then the amount.' : 'A rough number is fine.',
     body: (d) => [bill.isCustom && textField(bill, 'name', 'Payment name', { placeholder: 'Gym, insurance, club…', autofocus: true }), moneyField(d, bill, 'amount', `${bill.name || 'Payment'} amount`, { autofocus: !bill.isCustom })],
     check: () => (!bill.name.trim() ? 'Give it a name.' : amountOk(bill.amount) ? null : 'Enter the amount.'),
+    skipLabel: SKIP_LABEL, skip: () => { bill.amount = ''; if (!bill.name.trim()) bill.name = 'Monthly payment'; },
   };
 }
 
@@ -197,6 +237,7 @@ function debtStep(debt) {
     ],
     check: () => (!debt.name.trim() ? 'Give it a name.' : !amountOk(debt.amount) ? 'Enter how much you still owe.'
       : debt.monthly === '' || toNumber(debt.monthly) >= 0 ? null : 'The monthly payment must be a number.'),
+    skipLabel: SKIP_LABEL, skip: () => { debt.amount = ''; if (!debt.name.trim()) debt.name = 'Debt'; },
   };
 }
 
@@ -222,17 +263,20 @@ function buildSteps(d) {
       check: (x) => (x.incomeType ? null : 'Pick one.') },
     { id: 'normal', kind: 'typing', title: 'In a normal month, how much comes in?', sub: 'A rough number is fine.',
       body: (x) => moneyField(x, x, 'normalIncome', 'Normal month income'),
-      check: (x) => (amountOk(x.normalIncome) ? null : 'Enter what a normal month brings in.') },
+      check: (x) => (amountOk(x.normalIncome) ? null : 'Enter what a normal month brings in.'),
+      skipLabel: SKIP_LABEL, skip: (x) => { x.normalIncome = ''; } },
   ];
   if (d.incomeType !== 'fixed') {
     steps.push({ id: 'slow', kind: 'typing', title: 'And in a slow month?', sub: 'Your plan is built on this number, so a bad month does not break it.',
       body: (x) => moneyField(x, x, 'lowIncome', 'Slow month income'),
-      check: (x) => (!(toNumber(x.lowIncome) >= 0) ? 'Enter a number. Zero is allowed.' : toNumber(x.lowIncome) > toNumber(x.normalIncome) ? 'A slow month cannot be more than a normal one.' : null) });
+      check: (x) => (!(toNumber(x.lowIncome) >= 0) ? 'Enter a number. Zero is allowed.' : toNumber(x.lowIncome) > toNumber(x.normalIncome) ? 'A slow month cannot be more than a normal one.' : null),
+      skipLabel: SKIP_LABEL, skip: (x) => { x.lowIncome = ''; } });
   }
   steps.push(
     { id: 'cash', kind: 'typing', title: 'How much can you spend right now?', sub: 'Your everyday account plus cash. Leave savings out.',
       body: (x) => moneyField(x, x, 'cash', 'Spendable money now'),
-      check: (x) => (Number.isNaN(toNumber(x.cash)) ? 'Enter a number. Zero is allowed.' : null) },
+      check: (x) => (Number.isNaN(toNumber(x.cash)) ? 'Enter a number. Zero is allowed.' : null),
+      skipLabel: SKIP_LABEL, skip: (x) => { x.cash = ''; } },
     { id: 'bills', kind: 'choice', title: 'What do you pay every month?', sub: 'Tap all that apply.', nextLabel: d.bills.length ? null : 'Nothing fixed',
       body: (x, repaint) => tileGrid([...BILL_TILES, OTHER_TILE], x.bills, repaint),
       check: () => null },
@@ -268,7 +312,8 @@ function buildSteps(d) {
     steps.push(
       { id: 'save-what', kind: 'typing', title: 'What are you saving for?', sub: 'Name it, then the price.',
         body: (x) => [textField(x, 'saveName', 'Goal name', { placeholder: 'New car', autofocus: true }), moneyField(x, x, 'saveAmount', 'Goal amount', { autofocus: false })],
-        check: (x) => (!x.saveName.trim() ? 'Give it a name.' : amountOk(x.saveAmount) ? null : 'Enter the price.') },
+        check: (x) => (!x.saveName.trim() ? 'Give it a name.' : amountOk(x.saveAmount) ? null : 'Enter the price.'),
+        skipLabel: 'I don\u2019t know the price yet', skip: (x) => { x.saveAmount = ''; if (!x.saveName.trim()) x.saveName = 'Savings goal'; } },
       { id: 'save-when', kind: 'choice', title: 'By when?', sub: `For ${d.saveName.trim() || 'your goal'}.`,
         body: (x, repaint) => pickCards(x, 'saveIn', HORIZONS, repaint), check: () => null });
   }
@@ -281,7 +326,8 @@ function buildSteps(d) {
       check: (x) => (x.weakSpot ? null : 'Pick one.') },
     { id: 'cap', kind: 'typing', title: 'What is the most you will spend there in a month?', sub: `${weak ? weak.title : 'This'} gets a monthly cap. Go over it and the app tells you to stop.`,
       body: (x) => moneyField(x, x, 'weakLimit', 'Monthly cap'),
-      check: (x) => (amountOk(x.weakLimit) ? null : 'Enter the cap.') },
+      check: (x) => (amountOk(x.weakLimit) ? null : 'Enter the cap.'),
+      skipLabel: 'Decide later', skip: (x) => { x.weakLimit = ''; } },
     { id: 'push', kind: 'choice', title: 'How hard should I push you?', sub: 'You can change this later.',
       body: (x, repaint) => pickCards(x, 'strictness', PUSH_STYLES, repaint), check: () => null },
     { id: 'rules', kind: 'choice', title: 'Two last things.', sub: 'Switch on what is true for you.',
@@ -296,7 +342,9 @@ function buildSteps(d) {
         h('p', { class: 'ob-note' }, 'Get a key at console.anthropic.com. When you ask the advisor something, a summary of your numbers goes to Anthropic to get the answer. Nothing is sent at any other time.'),
       ],
       check: (x) => (x.aiKey.trim() === '' || KEY_PATTERN.test(x.aiKey.trim()) ? null : 'That does not look like an Anthropic key. Clear the box to skip.') },
-    { id: 'plan', kind: 'info', title: `Your plan is ready, ${d.name.trim() || 'friend'}.`, sub: 'Built from your answers. This is what the app will hold you to.', isLast: true, nextLabel: 'Start',
+    { id: 'plan', kind: 'info', isLast: true, nextLabel: 'Start',
+      title: `Your plan is ${draftMissing(d).length ? 'started' : 'ready'}, ${d.name.trim() || 'friend'}.`,
+      sub: draftMissing(d).length ? 'Some numbers are still missing. Add them when you have them.' : 'Built from your answers. This is what the app will hold you to.',
       body: (x) => planSummary(x), check: () => null });
   return steps;
 }
@@ -310,7 +358,7 @@ function stateFromDraft(d) {
   const categories = mixes ? [...base.categories.slice(0, -1), POCKET_CATEGORY, 'Other'] : base.categories;
   const today = todayStr();
   const clip = (text) => text.trim().slice(0, MAX_TEXT);
-  const bills = d.bills.map((b) => ({ id: uid(), name: clip(b.name), amount: toNumber(b.amount), day: null, category: b.category, isPaid: b.isPaid }));
+  const bills = d.bills.filter((b) => !isBlank(b.amount)).map((b) => ({ id: uid(), name: clip(b.name), amount: toNumber(b.amount), day: null, category: b.category, isPaid: b.isPaid }));
   /* Bills already paid this month are logged so they tick off, without lowering spendable money a second time. */
   const alreadyPaid = bills.filter((b) => b.isPaid).map((b) => (
     { id: uid(), type: 'expense', amount: b.amount, category: b.category, note: b.name, date: today, billId: b.id, isBeforeCash: true }));
@@ -319,16 +367,17 @@ function stateFromDraft(d) {
     categories,
     transactions: alreadyPaid,
     profile: {
-      name: clip(d.name), incomeType: d.incomeType, normalIncome: toNumber(d.normalIncome),
-      lowIncome: d.incomeType === 'fixed' ? toNumber(d.normalIncome) : toNumber(d.lowIncome),
+      name: clip(d.name), incomeType: d.incomeType, normalIncome: known(d.normalIncome),
+      lowIncome: d.incomeType === 'fixed' ? known(d.normalIncome) : known(d.lowIncome),
       windfallHabit: d.windfallHabit, weakSpot: d.weakSpot, strictness: d.strictness, islamic: d.islamic, mixesBusiness: mixes,
-      debtFreeBy: p.isDebtFreeOn ? dueIn(d.debtFreeIn) : null, createdAt: today,
+      debtFreeBy: d.wantsDebtFree && d.debts.length ? dueIn(d.debtFreeIn) : null, createdAt: today,
     },
     bills: bills.map(({ isPaid, ...bill }) => bill),
-    debts: d.debts.map((x) => ({ id: uid(), name: clip(x.name), lender: '', original: toNumber(x.amount), remaining: toNumber(x.amount), monthly: toNumber(x.monthly) || 0 })),
+    debts: d.debts.filter((x) => !isBlank(x.amount)).map((x) => ({ id: uid(), name: clip(x.name), lender: '', original: toNumber(x.amount), remaining: toNumber(x.amount), monthly: toNumber(x.monthly) || 0 })),
     goals: p.goals.map((g) => ({ id: uid(), name: g.name.slice(0, MAX_TEXT), target: Math.round(g.target), saved: 0, due: g.due })),
-    limits: { [d.weakSpot]: toNumber(d.weakLimit) },
-    cash: { amount: toNumber(d.cash), date: shiftDay(today, -1) },
+    limits: isBlank(d.weakLimit) ? {} : { [d.weakSpot]: toNumber(d.weakLimit) },
+    cash: { amount: known(d.cash), date: shiftDay(today, -1) },
+    pending: draftMissing(d).map((item) => ({ id: uid(), ...item })),
     ai: { ...base.ai, key: d.aiKey.trim() },
   };
 }
@@ -350,7 +399,7 @@ function startOnboarding() {
     App.state = next;
     appEl.className = 'shell';
     render();
-    toast(`Welcome, ${next.profile.name}. Your plan is live.`);
+    toast(next.pending.length ? `Welcome, ${next.profile.name}. Add your missing numbers when you can.` : `Welcome, ${next.profile.name}. Your plan is live.`);
   }
 
   function paint() {

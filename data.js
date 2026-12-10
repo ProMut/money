@@ -5,6 +5,7 @@ const DEBT_CATEGORY = 'Debt payments';
 const POCKET_CATEGORY = 'Business from my pocket';
 const MAX_TEXT = 60;
 const ENTRY_TYPES = ['expense', 'income', 'saving'];
+const PENDING_KINDS = ['income', 'slow', 'cash', 'bill', 'debt', 'goal', 'cap'];
 
 const CURRENCIES = {
   KWD: { symbol: 'KD', decimals: 3, name: 'Kuwaiti dinar' },
@@ -47,6 +48,7 @@ function daysInMonth(key) {
  * profile: the owner's sign-up answers (see onboarding.js)
  * cash: spendable money at a known moment; entries dated after cash.date move it
  * goals: [{ id, name, target, saved, due: 'YYYY-MM' }]
+ * pending: numbers the owner skipped at sign-up and still has to add (see pending.js)
  * ai: { key, model, chat: [{ role, content }] }
  */
 function emptyState(currency = 'KWD') {
@@ -64,6 +66,7 @@ function emptyState(currency = 'KWD') {
     goals: [],
     cash: { amount: 0, date: '2000-01-01' },
     rules: {},
+    pending: [],
     lastImport: null,
     ai: { key: '', model: '', chat: [] },
   };
@@ -95,6 +98,7 @@ function isValidState(s) {
     isPlain(s.limits) && Object.values(s.limits).every((v) => isAmount(v) && v >= 0),
     isPlain(s.rules) && Object.values(s.rules).every(isText),
     isPlain(s.cash) && isAmount(s.cash.amount) && isDate(s.cash.date),
+    s.pending === undefined || (Array.isArray(s.pending) && s.pending.every((p) => isPlain(p) && isText(p.id) && PENDING_KINDS.includes(p.kind))),
     s.profile === null || isPlain(s.profile),
     isPlain(s.ai) && typeof s.ai.key === 'string' && Array.isArray(s.ai.chat),
   ];

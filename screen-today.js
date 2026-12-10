@@ -44,8 +44,12 @@ function heroCard(m, plan) {
   const savedRate = m.income > 0 ? Math.round((m.net / m.income) * 100) : null;
   return h('section', { class: 'card hero gap', 'aria-labelledby': 'hero-title' },
     h('h2', { class: 'label', id: 'hero-title' }, plan ? 'Safe to spend' : `Left over in ${monthName(m.key)}`),
-    figure(plan ? plan.safe : m.net),
-    plan ? safeInsight(plan) : pastInsight(m),
+    plan && hasPending(['cash'])
+      ? [h('p', { class: 'insight' }, 'This shows up once you add what you can spend right now.'),
+        h('button', { class: 'pill soft verdict-ask', onclick: openCash }, icon('plus', 16), 'Add it now')]
+      : [figure(plan ? plan.safe : m.net), plan ? safeInsight(plan) : pastInsight(m)],
+    plan && !hasPending(['cash']) && hasPending(['bill', 'debt', 'goal'])
+      && h('p', { class: 'insight' }, 'Some payments are not added yet, so the real number is lower.'),
     hasChart && [
       paceChart([
         { values: runningSpend(m, m.days), className: 'now' },
@@ -176,6 +180,7 @@ SCREENS.today = function todayScreen() {
   return [
     navBar(m.isCurrent ? `Today${first}` : monthName(m.key)),
     monthBar(),
+    plan && pendingSection(),
     plan && verdictCard(guidanceFor(m, plan)),
     heroCard(m, plan),
     uploadCell(),

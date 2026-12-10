@@ -198,15 +198,17 @@ function openAccount(existing) {
 
 /* ---------- Debts ---------- */
 
-function openDebt(existing) {
-  const debt = existing || { name: '', lender: '', original: '', remaining: '', monthly: '' };
+/* `draft` is a debt skipped at sign-up (see pending.js): its name is known, the amount is not. */
+function openDebt(existing, draft) {
+  const debt = existing || { name: draft ? draft.name : '', lender: '', original: '', remaining: '', monthly: draft && draft.monthly ? draft.monthly : '' };
+  const dropDraft = (state) => (draft ? withoutPending(state, (p) => p.id === draft.id) : pendingOf(state));
   const symbol = App.currency().symbol;
   openForm({
     title: existing ? 'Edit debt' : 'New debt',
     fields: [
-      { name: 'name', type: 'text', label: 'What is it', value: debt.name, placeholder: 'Car loan', autofocus: !existing },
+      { name: 'name', type: 'text', label: 'What is it', value: debt.name, placeholder: 'Car loan', autofocus: !existing && !draft },
       { name: 'lender', type: 'text', label: 'Owed to (optional)', value: debt.lender || '' },
-      { name: 'remaining', type: 'amount', label: `Still owed (${symbol})`, value: debt.remaining, placeholder: '0' },
+      { name: 'remaining', type: 'amount', label: `Still owed (${symbol})`, value: debt.remaining, placeholder: '0', autofocus: Boolean(draft) },
       { name: 'original', type: 'amount', label: `Started at (${symbol})`, value: debt.original, placeholder: '0' },
       { name: 'monthly', type: 'amount', label: `Monthly payment (${symbol})`, value: debt.monthly, placeholder: '0' },
     ],
@@ -222,13 +224,14 @@ function openDebt(existing) {
       App.commit({
         ...state,
         debts: existing ? state.debts.map((d) => (d.id === debt.id ? next : d)) : [...state.debts, next],
+        pending: dropDraft(state),
       });
       return null;
     },
     onDelete: existing ? () => {
       App.commit({ ...App.state, debts: App.state.debts.filter((d) => d.id !== debt.id) });
-    } : null,
-    deleteLabel: 'Remove',
+    } : draft ? () => App.commit({ ...App.state, pending: dropDraft(App.state) }) : null,
+    deleteLabel: draft ? 'I do not owe this' : 'Remove',
   });
 }
 
@@ -272,14 +275,16 @@ function payBill(bill) {
   toast(`${bill.name} marked as paid`);
 }
 
-function openBill(existing, isPaid) {
-  const bill = existing || { name: '', amount: '', day: '', category: 'Bills & subscriptions' };
+/* `draft` is a bill skipped at sign-up (see pending.js): its name is known, the amount is not. */
+function openBill(existing, isPaid, draft) {
+  const bill = existing || { name: draft ? draft.name : '', amount: '', day: '', category: draft ? draft.category : 'Bills & subscriptions' };
+  const dropDraft = (state) => (draft ? withoutPending(state, (p) => p.id === draft.id) : pendingOf(state));
   openForm({
     title: existing ? 'Edit bill' : 'New monthly bill',
-    note: existing ? null : 'Rent, subscriptions, savings: anything that comes out every month.',
+    note: existing || draft ? null : 'Rent, subscriptions, savings: anything that comes out every month.',
     fields: [
-      { name: 'name', type: 'text', label: 'What is it', value: bill.name, placeholder: 'Rent', autofocus: !existing },
-      { name: 'amount', type: 'amount', label: `Amount each month (${App.currency().symbol})`, value: bill.amount, placeholder: '0' },
+      { name: 'name', type: 'text', label: 'What is it', value: bill.name, placeholder: 'Rent', autofocus: !existing && !draft },
+      { name: 'amount', type: 'amount', label: `Amount each month (${App.currency().symbol})`, value: bill.amount, placeholder: '0', autofocus: Boolean(draft) },
       { name: 'day', type: 'number', label: 'Day of the month it is due (optional)', value: bill.day ?? '', placeholder: 'Any day' },
       { name: 'category', type: 'choice', label: 'Category', value: bill.category },
     ],
@@ -302,14 +307,15 @@ function openBill(existing, isPaid) {
         ...state,
         categories: known ? state.categories : [...state.categories, v.category],
         bills: existing ? state.bills.map((b) => (b.id === bill.id ? next : b)) : [...state.bills, next],
+        pending: dropDraft(state),
       });
       return null;
     },
     extra: existing && !isPaid ? { label: 'Mark as paid today', onClick: () => payBill(bill) } : null,
     onDelete: existing ? () => {
       App.commit({ ...App.state, bills: App.state.bills.filter((b) => b.id !== bill.id) });
-    } : null,
-    deleteLabel: 'Remove',
+    } : draft ? () => App.commit({ ...App.state, pending: dropDraft(App.state) }) : null,
+    deleteLabel: draft ? 'I do not pay this' : 'Remove',
   });
 }
 
@@ -331,7 +337,7 @@ function openLimits() {
         if (!(amount > 0)) return `${names[i]}: enter a number above zero, or leave it empty.`;
         limits[names[i]] = amount;
       }
-      App.commit({ ...App.state, limits });
+      App.commit({ ...App.state, limits, pending: withoutPending(App.state, (p) => p.kind === 'cap' && limits[p.category] != null) });
       return null;
     },
   });
@@ -341,15 +347,22 @@ function openLimits() {
 
 const MONTH_HINT = 'Year and month, like 2027-12';
 
-function openGoal(existing) {
-  const goal = existing || { name: '', target: '', saved: 0, due: shiftMonth(monthKey(todayStr()), 11) };
+/* `draft` is a goal skipped at sign-up (see pending.js): its name and date are known, the amount is not. */
+function openGoal(existing, draft) {
+  const goal = existing || { name: draft ? draft.name : '', target: '', saved: 0, due: draft && isMonth(draft.due) ? draft.due : shiftMonth(monthKey(todayStr()), 11) };
+  const dropDraft = (state) => (draft ? withoutPending(state, (p) => p.id === draft.id) : pendingOf(state));
   const symbol = App.currency().symbol;
+  /* A skipped safety cushion is sized from the monthly bills, once none of them is still missing. */
+  const monthlyCosts = App.state.bills.reduce((total, b) => total + b.amount, 0) + App.state.debts.reduce((total, d) => total + d.monthly, 0);
+  const canSizeCushion = Boolean(draft && draft.cushionMonths) && !hasPending(['bill', 'debt']) && monthlyCosts > 0;
+  if (canSizeCushion) goal.target = Math.round(draft.cushionMonths * monthlyCosts);
   openForm({
     title: existing ? 'Edit goal' : 'New goal',
-    note: existing ? null : 'Name it, price it, date it. The app works out what to move each month.',
+    note: canSizeCushion ? `${draft.cushionMonths} ${draft.cushionMonths === 1 ? 'month' : 'months'} of your bills and debt payments is ${App.money(goal.target)}. Change it if you want a different amount.`
+      : existing || draft ? null : 'Name it, price it, date it. The app works out what to move each month.',
     fields: [
-      { name: 'name', type: 'text', label: 'What is it for', value: goal.name, placeholder: 'Safety cushion', autofocus: !existing },
-      { name: 'target', type: 'amount', label: `How much (${symbol})`, value: goal.target, placeholder: '0' },
+      { name: 'name', type: 'text', label: 'What is it for', value: goal.name, placeholder: 'Safety cushion', autofocus: !existing && !draft },
+      { name: 'target', type: 'amount', label: `How much (${symbol})`, value: goal.target, placeholder: '0', autofocus: Boolean(draft) },
       { name: 'due', type: 'month', label: 'Reach it by', value: goal.due, placeholder: MONTH_HINT },
       { name: 'saved', type: 'amount', label: `Already put aside (${symbol})`, value: goal.saved, placeholder: '0' },
     ],
@@ -362,18 +375,18 @@ function openGoal(existing) {
       if (!(saved >= 0)) return 'Already put aside must be zero or more.';
       const state = App.state;
       const next = { id: goal.id || uid(), name: v.name, target, saved, due: v.due };
-      App.commit({ ...state, goals: existing ? state.goals.map((g) => (g.id === goal.id ? next : g)) : [...state.goals, next] });
+      App.commit({ ...state, goals: existing ? state.goals.map((g) => (g.id === goal.id ? next : g)) : [...state.goals, next], pending: dropDraft(state) });
       return null;
     },
-    onDelete: existing ? () => {
+    onDelete: !existing ? (draft ? () => App.commit({ ...App.state, pending: dropDraft(App.state) }) : null) : () => {
       const state = App.state;
       App.commit({
         ...state,
         goals: state.goals.filter((g) => g.id !== goal.id),
         transactions: state.transactions.map((t) => (t.goalId === goal.id ? { ...t, goalId: null } : t)),
       });
-    } : null,
-    deleteLabel: 'Remove goal',
+    },
+    deleteLabel: draft ? 'I do not want this goal' : 'Remove goal',
   });
 }
 
@@ -448,8 +461,9 @@ function openCash() {
     onSubmit: (v) => {
       const amount = parseAmount(v.amount);
       if (Number.isNaN(amount)) return 'Enter the amount as a number.';
-      App.commit({ ...App.state, cash: { amount, date: todayStr() } });
-      toast('Spendable money corrected');
+      const wasMissing = hasPending(['cash']);
+      App.commit({ ...App.state, cash: { amount, date: todayStr() }, pending: withoutPending(App.state, (p) => p.kind === 'cash') });
+      toast(wasMissing ? 'Spendable money added' : 'Spendable money corrected');
       return null;
     },
   });
@@ -512,7 +526,8 @@ function openProfile() {
       const normalIncome = v.normalIncome === '' ? 0 : parseAmount(v.normalIncome);
       const lowIncome = v.lowIncome === '' ? 0 : parseAmount(v.lowIncome);
       if (!(normalIncome >= 0) || !(lowIncome >= 0)) return 'Income must be a number.';
-      App.commit({ ...App.state, profile: { ...profile, name: v.name, strictness: v.strictness, normalIncome, lowIncome, islamic: v.islamic === 'yes' } });
+      const isNowKnown = (p) => (p.kind === 'income' && normalIncome > 0) || (p.kind === 'slow' && lowIncome > 0);
+      App.commit({ ...App.state, profile: { ...profile, name: v.name, strictness: v.strictness, normalIncome, lowIncome, islamic: v.islamic === 'yes' }, pending: withoutPending(App.state, isNowKnown) });
       return null;
     },
   });
