@@ -175,3 +175,16 @@ button.cell:active { background: var(--fill); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- The brand on the dashboard: the key number lives on the lime card, with the coin watching it. ---------- */
+.figure, .stat-value { font-family: var(--font-display); font-variation-settings: "opsz" 96; }
+.hero { position: relative; overflow: hidden; }
+.hero.is-brand, .hero.is-short {
+  color: #0b0b0b; --ink: #0b0b0b; --ink-2: rgba(0, 0, 0, 0.64); --ink-3: rgba(0, 0, 0, 0.4); --line: rgba(0, 0, 0, 0.16); --fill: rgba(0, 0, 0, 0.1); --surface: #fff; --pos: #0b0b0b;
+  background: linear-gradient(160deg, #e6ff7a 0%, var(--lime) 42%, var(--lime-deep) 100%);
+}
+.hero.is-short { background: linear-gradient(160deg, #ffe3ec 0%, #ffc9da 100%); --neg: #b0123f; }
+.hero .pill.soft { background: #0b0b0b; color: #fff; }
+.hero-coin-tap { position: absolute; top: 12px; right: 12px; width: 54px; height: 54px; -webkit-tap-highlight-color: transparent; filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.18)); }
+.hero .label { padding-right: 64px; }
+.fab { background: var(--lime); color: #0b0b0b; }

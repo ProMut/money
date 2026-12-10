@@ -42,7 +42,10 @@ function heroCard(m, plan) {
   const slots = Math.max(daysInMonth(m.key), daysInMonth(prev.key));
   const hasChart = m.spent > 0 || prev.spent > 0;
   const savedRate = m.income > 0 ? Math.round((m.net / m.income) * 100) : null;
-  return h('section', { class: 'card hero gap', 'aria-labelledby': 'hero-title' },
+  const tone = !plan ? '' : hasPending(['cash']) ? ' is-brand' : plan.safe < 0 ? ' is-short' : ' is-brand';
+  const coin = plan ? coinBadge('hero-coin') : null;
+  const card = h('section', { class: `card hero gap${tone}`, 'aria-labelledby': 'hero-title' },
+    coin && h('button', { type: 'button', class: 'hero-coin-tap', 'aria-hidden': 'true', tabindex: '-1', onclick: () => coinHop(coin.firstElementChild.nextElementSibling) }, coin),
     h('h2', { class: 'label', id: 'hero-title' }, plan ? 'Safe to spend' : `Left over in ${monthName(m.key)}`),
     plan && hasPending(['cash'])
       ? [h('p', { class: 'insight' }, 'This shows up once you add what you can spend right now.'),
@@ -64,6 +67,8 @@ function heroCard(m, plan) {
       stat('Out', moneyRound(m.spent)),
       plan ? stat('Still due', moneyRound(plan.upcoming))
         : stat('Kept', savedRate == null ? '—' : `${savedRate}%`, savedRate > 0 ? 'pos' : '')));
+  if (coin) coinWatch(card, coin, coin.eyes, 4);
+  return card;
 }
 
 function uploadCell() {

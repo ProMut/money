@@ -392,39 +392,25 @@ function stateFromDraft(d) {
 const COIN_LOOK_RANGE = 7;
 
 function welcomeStage() {
-  const NS = (tag, attrs, ...kids) => svg(tag, attrs, ...kids);
-  const eyes = NS('g', { class: 'coin-eyes' },
-    NS('ellipse', { class: 'coin-eye', cx: 121, cy: 136, rx: 7, ry: 10.5 }),
-    NS('ellipse', { class: 'coin-eye', cx: 157, cy: 136, rx: 7, ry: 10.5 }));
-  const hero = NS('g', { class: 'coin-hero' },
-    NS('circle', { class: 'coin-edge', cx: 147, cy: 147, r: 80 }),
-    NS('circle', { class: 'coin-face', cx: 139, cy: 141, r: 80 }),
-    NS('circle', { class: 'coin-ring', cx: 139, cy: 141, r: 63 }),
-    eyes);
-  const flat = (x, y, tone) => NS('g', { class: `coin-flat is-${tone}` },
-    NS('path', { class: 'coin-flat-side', d: `M${x - 46} ${y}v16a46 15 0 0 0 92 0v-16z` }),
-    NS('ellipse', { class: 'coin-flat-top', cx: x, cy: y, rx: 46, ry: 15 }));
-  const art = NS('svg', { viewBox: '0 0 320 250', class: 'stage-art', role: 'img', 'aria-label': 'A coin with eyes next to a small stack of coins' },
-    NS('ellipse', { class: 'stage-shadow', cx: 150, cy: 232, rx: 96, ry: 9 }),
-    NS('ellipse', { class: 'stage-shadow', cx: 258, cy: 234, rx: 52, ry: 7 }),
-    NS('g', { class: 'coin-stack' }, flat(258, 212, 'white'), flat(254, 193, 'ink'), flat(259, 174, 'white')),
-    NS('g', { class: 'coin-toss' },
-      NS('circle', { class: 'coin-edge is-pink', cx: 262, cy: 110, r: 19 }),
-      NS('circle', { class: 'coin-pink', cx: 259, cy: 108, r: 19 })),
-    NS('g', { class: 'coin-roll' }, hero));
-  const stage = h('div', { class: 'stage',
-    onpointermove: (event) => {
-      const box = art.getBoundingClientRect();
-      const dx = (event.clientX - (box.left + box.width * 0.43)) / box.width;
-      const dy = (event.clientY - (box.top + box.height * 0.55)) / box.height;
-      const clamp = (n) => Math.max(-1, Math.min(1, n * 2.2));
-      eyes.style.transform = `translate(${(clamp(dx) * COIN_LOOK_RANGE).toFixed(1)}px, ${(clamp(dy) * COIN_LOOK_RANGE * 0.7).toFixed(1)}px)`;
-    },
-    onpointerleave: () => { eyes.style.transform = ''; },
-    onclick: () => { hero.classList.remove('is-hopping'); void hero.getBoundingClientRect(); hero.classList.add('is-hopping'); },
-  },
-  h('p', { class: 'stage-name' }, 'bilyo'),
-  art);
+  const id = `coin${++coinCount}`;
+  const { node: hero, eyes } = coinBody(id, 139, 141, 80);
+  const flat = (x, y, top, side) => svg('g', { class: 'coin-flat' },
+    svg('path', { d: `M${x - 46} ${y}v16a46 15 0 0 0 92 0v-16z`, fill: side }),
+    svg('ellipse', { cx: x, cy: y, rx: 46, ry: 15, fill: top }),
+    svg('ellipse', { cx: x, cy: y, rx: 35, ry: 10.5, fill: 'none', stroke: 'rgba(255,255,255,0.16)', 'stroke-width': 1.5 }));
+  const art = svg('svg', { viewBox: '0 0 320 250', class: 'stage-art', role: 'img', 'aria-label': 'A coin with eyes next to a small stack of coins' },
+    coinPaint(id),
+    svg('ellipse', { class: 'stage-shadow', cx: 152, cy: 232, rx: 92, ry: 9, filter: `url(#${id}-soft)` }),
+    svg('ellipse', { class: 'stage-shadow', cx: 258, cy: 236, rx: 54, ry: 7, filter: `url(#${id}-soft)` }),
+    svg('g', { class: 'coin-stack' },
+      flat(258, 212, '#fbfcf5', `url(#${id}-side)`), flat(254, 193, '#2e2e26', `url(#${id}-ink)`), flat(259, 174, '#fbfcf5', `url(#${id}-side)`)),
+    svg('g', { class: 'coin-toss' },
+      svg('circle', { cx: 263, cy: 111, r: 19, fill: '#c2206a' }),
+      svg('circle', { cx: 259, cy: 108, r: 19, fill: `url(#${id}-pink)` }),
+      svg('path', { d: 'M247 102a13 13 0 0 1 9-8', fill: 'none', stroke: '#fff', 'stroke-width': 2.4, 'stroke-linecap': 'round', opacity: 0.75 })),
+    svg('g', { class: 'coin-roll' }, hero));
+  const stage = h('div', { class: 'stage', onclick: () => coinHop(hero) }, h('p', { class: 'stage-name' }, 'bilyo'), art);
+  coinWatch(stage, art, eyes, COIN_LOOK_RANGE);
   return stage;
 }
 
@@ -435,6 +421,8 @@ function startOnboarding() {
   let currentId = 'welcome';
   let message = '';
   let direction = 'forward';
+  let shownProgress = 0;
+  let shownIndex = 0;
 
   async function finish(button) {
     button.disabled = true;
@@ -446,6 +434,18 @@ function startOnboarding() {
     appEl.className = 'shell';
     render();
     toast(next.pending.length ? `Welcome, ${next.profile.name}. Add your missing numbers when you can.` : `Welcome, ${next.profile.name}. Your plan is live.`);
+  }
+
+  /* The coin rides the progress bar: it starts where it was on the last screen, then rolls to the new spot. */
+  function progressBarWithCoin(index, last) {
+    const target = index / last;
+    const bar = h('div', { class: 'ob-progress', role: 'progressbar', 'aria-label': 'Progress', 'aria-valuemin': 0, 'aria-valuemax': last, 'aria-valuenow': index, style: `--p:${shownProgress}; --turn:${shownIndex}` },
+      h('div', { class: 'ob-progress-track' }, h('span', {})),
+      h('span', { class: 'ob-progress-coin' }, coinBadge()));
+    requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.setProperty('--p', target); bar.style.setProperty('--turn', index); }));
+    shownProgress = target;
+    shownIndex = index;
+    return bar;
   }
 
   function paint() {
@@ -473,8 +473,7 @@ function startOnboarding() {
     },
     !step.isWelcome && h('div', { class: 'ob-top' },
       h('button', { type: 'button', class: 'circle', 'aria-label': 'Back', onclick: () => move(index - 1, 'back') }, icon('back', 20)),
-      h('div', { class: 'ob-progress', role: 'progressbar', 'aria-label': 'Progress', 'aria-valuemin': 0, 'aria-valuemax': steps.length - 1, 'aria-valuenow': index },
-        h('span', { style: `transform:scaleX(${index / (steps.length - 1)})` }))),
+      progressBarWithCoin(index, steps.length - 1)),
     h('div', { class: 'ob-stage' },
       step.isWelcome && welcomeStage(),
       h('h1', { class: 'ob-title' }, step.title),
