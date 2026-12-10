@@ -1,6 +1,6 @@
 {
-  "name": "Money",
-  "short_name": "Money",
+  "name": "bilyo",
+  "short_name": "bilyo",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

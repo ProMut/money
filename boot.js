@@ -34,7 +34,7 @@ function showLock() {
     },
   },
   h('span', { class: 'glyph ink lock-glyph' }, icon('lock', 26)),
-  h('h1', { class: 'ob-title' }, 'Money'),
+  h('h1', { class: 'ob-title' }, 'bilyo'),
   h('p', { class: 'ob-sub' }, 'Enter your passcode to open your numbers.'),
   h('div', { class: 'field' }, input),
   error,

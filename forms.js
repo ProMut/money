@@ -460,7 +460,7 @@ function openCash() {
 function exportBackup() {
   const blob = new Blob([Vault.exportText()], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
-  const link = h('a', { href: url, download: `money-backup-${todayStr()}.json` });
+  const link = h('a', { href: url, download: `bilyo-backup-${todayStr()}.json` });
   document.body.append(link);
   link.click();
   link.remove();
@@ -479,7 +479,7 @@ function importBackup(fileInput) {
     if (!passcode) return;
     if (!window.confirm('Replace everything here with this backup?')) return;
     const restored = await Vault.restore(String(reader.result), passcode);
-    if (!restored) { toast('Wrong passcode, or not a Money backup.'); return; }
+    if (!restored) { toast('Wrong passcode, or not a bilyo backup.'); return; }
     App.state = restored;
     sheetEl().close();
     render();
