@@ -196,3 +196,6 @@
   .is-welcome .ob-sub { font-size: var(--text-sub); margin-top: 8px; }
   .is-welcome .ob-private { display: none; }
 }
+/* Loaded after the chat styles above, so the brand colour wins. */
+.bubble.is-user { background: var(--lime); color: #0b0b0b; }
+.send { background: var(--lime); color: #0b0b0b; }

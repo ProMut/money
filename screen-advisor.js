@@ -62,7 +62,7 @@ function keySetupCard() {
     }
   };
   return h('section', { class: 'card gap ai-setup' },
-    h('span', { class: 'glyph ink' }, icon('spark', 20)),
+    h('span', { class: 'ask-coin' }, coinBadge()),
     h('h2', { class: 'verdict-title' }, 'Turn on your AI advisor'),
     h('p', { class: 'insight' }, 'It reads your real numbers and answers like a strict money coach. It runs on Claude, the most capable AI model available.'),
     h('ol', { class: 'setup-steps' },
@@ -94,6 +94,7 @@ SCREENS.advisor = function advisorScreen() {
     listEl.append(...state.ai.chat.map((message) => bubble(message.role, message.content)));
   } else {
     listEl.append(h('div', { class: 'ask-intro' },
+      h('span', { class: 'ask-coin' }, coinBadge()),
       h('p', { class: 'insight' }, 'Ask anything about your money. I see your numbers as they are right now.'),
       h('div', { class: 'asks' }, QUICK_ASKS.map((text) => h('button', { class: 'pill soft', onclick: () => send(text) }, text)))));
   }
