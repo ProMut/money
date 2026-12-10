@@ -246,8 +246,8 @@ function buildSteps(d) {
   const weak = WEAK_SPOTS.find((w) => w.value === d.weakSpot);
   const steps = [
     { id: 'welcome', kind: 'info', nextLabel: 'Get started', isWelcome: true,
-      title: 'Know what you can spend. Every day.', sub: 'bilyo takes out your bills, debts and goals first. What is left is yours to spend today.',
-      body: () => h('p', { class: 'ob-note ob-private' }, icon('lock', 16), 'Your answers stay on this phone, locked with your passcode.'),
+      title: 'Know what you can spend. Every day.', sub: 'bilyo takes out your bills, debts and goals first. The rest is yours.',
+      body: () => [welcomeCoins(), welcomeTape(), h('p', { class: 'ob-note ob-private' }, icon('lock', 16), 'Stays on this phone, locked with your passcode.')],
       check: () => null },
     { id: 'name', kind: 'typing', title: 'What should I call you?', sub: 'Your first name is enough.',
       body: (x) => textField(x, 'name', 'First name', { autocomplete: 'given-name', autofocus: true, placeholder: 'First name' }),
@@ -382,46 +382,50 @@ function stateFromDraft(d) {
   };
 }
 
-/* ---------- The welcome picture ---------- */
+/* ---------- The welcome screen ---------- */
 
 /*
- * The month as a pie: bills, debts and goals are taken out first, and the slice
- * that is left is pulled out of the circle. It shows what the app does before any words.
+ * The name is spelled on chunky calculator keys that type themselves, and can be pressed.
+ * A coin flips beside the headline and a tape says what the app does, in one line.
  */
-const SPLIT_SIZE = 220;
-const SPLIT_PULL = 15;
-const SPLIT_PARTS = [
-  { key: 'yours', label: 'Yours today', from: 0, to: 85 },
-  { key: 'bills', label: 'Bills', from: 85, to: 235 },
-  { key: 'debts', label: 'Debts', from: 235, to: 300 },
-  { key: 'goals', label: 'Goals', from: 300, to: 360 },
+const WELCOME_KEYS = [
+  { letter: 'b', tone: 'white', tilt: -5 },
+  { letter: 'i', tone: 'pink', tilt: 3 },
+  { letter: 'l', tone: 'blue', tilt: -2 },
+  { letter: 'y', tone: 'white', tilt: 4 },
+  { letter: 'o', tone: 'ink', tilt: -4 },
 ];
+const WELCOME_TAPE = ['bills out', 'debts out', 'goals out', 'the rest is yours'];
+const WELCOME_COLOR = '#d4ff3a';
 
-function welcomeArt() {
-  const mid = SPLIT_SIZE / 2;
-  const radius = mid - SPLIT_PULL - 2;
-  const at = (degrees, length) => {
-    const turn = (degrees * Math.PI) / 180;
-    return [mid + Math.sin(turn) * length, mid - Math.cos(turn) * length];
+function welcomeKeys() {
+  const key = (item, i) => h('button', { type: 'button', class: `fun-key is-${item.tone}`, style: `--tilt:${item.tilt}deg; --i:${i}`, 'aria-hidden': 'true', tabindex: '-1' },
+    h('span', { class: 'fun-key-base' }), h('span', { class: 'fun-key-top' }, item.letter));
+  return h('div', { class: 'fun-keys', role: 'img', 'aria-label': 'bilyo' }, WELCOME_KEYS.map(key));
+}
+
+/* Coins to play with: tap one and it spins. */
+function welcomeCoins() {
+  const coin = (tone, front, back) => {
+    const el = h('button', { type: 'button', class: `fun-coin is-${tone}`, tabindex: '-1',
+      onclick: () => { el.classList.remove('is-flicked'); void el.offsetWidth; el.classList.add('is-flicked'); } },
+    h('span', { class: 'fun-coin-spin' }, h('span', { class: 'fun-coin-face is-front' }, front), h('span', { class: 'fun-coin-face is-back' }, back)));
+    return el;
   };
-  const slice = (part) => {
-    const [x1, y1] = at(part.from, radius);
-    const [x2, y2] = at(part.to, radius);
-    const isWide = part.to - part.from > 180 ? 1 : 0;
-    return svg('path', { class: `split-slice is-${part.key}`, d: `M${mid} ${mid}L${x1.toFixed(2)} ${y1.toFixed(2)}A${radius} ${radius} 0 ${isWide} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}Z` });
-  };
-  const [yours, ...taken] = SPLIT_PARTS;
-  const [pullX, pullY] = at((yours.from + yours.to) / 2, SPLIT_PULL);
-  const pulled = svg('g', { class: 'split-pull', style: `--pull-x:${(pullX - mid).toFixed(2)}px; --pull-y:${(pullY - mid).toFixed(2)}px` }, slice(yours));
-  const pie = svg('svg', { viewBox: `0 0 ${SPLIT_SIZE} ${SPLIT_SIZE}`, class: 'split-pie', role: 'img',
-    'aria-label': 'A month of money as a circle. Bills, debts and goals are taken out. The slice that is left is yours to spend today.' },
-  ...taken.map(slice), pulled);
-  return [
-    h('p', { class: 'wordmark' }, h('span', { class: 'wordmark-dot' }), 'bilyo'),
-    h('div', { class: 'split' },
-      pie,
-      h('div', { class: 'split-key', 'aria-hidden': 'true' }, [...taken, yours].map((part) => h('span', { class: `is-${part.key}` }, h('i', {}), part.label)))),
-  ];
+  return h('div', { class: 'fun-play', 'aria-hidden': 'true' }, coin('big', 'KD', '='), coin('mid', '+', '%'), h('span', { class: 'fun-chip' }));
+}
+
+function welcomeTape() {
+  const run = () => WELCOME_TAPE.map((text) => h('span', {}, text, h('i', {})));
+  return h('div', { class: 'fun-tape', 'aria-hidden': 'true' }, h('div', { class: 'fun-tape-track' }, run(), run(), run()));
+}
+
+/* The browser bars take the welcome colour while it shows, then go back to the app's own. */
+function paintChrome(color) {
+  document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+    if (!meta.dataset.own) meta.dataset.own = meta.content;
+    meta.content = color || meta.dataset.own;
+  });
 }
 
 /* ---------- Running the flow ---------- */
@@ -440,6 +444,7 @@ function startOnboarding() {
     if (!isSaved) { message = 'Could not save on this device. Check that storage is allowed, then try again.'; paint(); return; }
     App.state = next;
     appEl.className = 'shell';
+    paintChrome(null);
     render();
     toast(next.pending.length ? `Welcome, ${next.profile.name}. Add your missing numbers when you can.` : `Welcome, ${next.profile.name}. Your plan is live.`);
   }
@@ -453,6 +458,7 @@ function startOnboarding() {
     const shown = message;
     message = '';
     appEl.className = 'shell onboarding';
+    paintChrome(step.isWelcome ? WELCOME_COLOR : null);
     appEl.replaceChildren(h('form', {
       class: `ob is-${step.kind} from-${direction}${step.isWelcome ? ' is-welcome' : ''}`, novalidate: true,
       onsubmit: (event) => {
@@ -472,7 +478,7 @@ function startOnboarding() {
       h('div', { class: 'ob-progress', role: 'progressbar', 'aria-label': 'Progress', 'aria-valuemin': 0, 'aria-valuemax': steps.length - 1, 'aria-valuenow': index },
         h('span', { style: `transform:scaleX(${index / (steps.length - 1)})` }))),
     h('div', { class: 'ob-stage' },
-      step.isWelcome && welcomeArt(),
+      step.isWelcome && welcomeKeys(),
       h('h1', { class: 'ob-title' }, step.title),
       h('p', { class: 'ob-sub' }, step.sub),
       h('div', { class: 'ob-body' }, step.body(draft, () => { direction = 'none'; paint(); })),
