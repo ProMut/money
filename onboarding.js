@@ -246,8 +246,8 @@ function buildSteps(d) {
   const weak = WEAK_SPOTS.find((w) => w.value === d.weakSpot);
   const steps = [
     { id: 'welcome', kind: 'info', nextLabel: 'Get started', isWelcome: true,
-      title: 'Know what you can spend. Every day.', sub: 'bilyo takes out your bills, debts and goals first. The rest is yours.',
-      body: () => [welcomeCoins(), welcomeTape(), h('p', { class: 'ob-note ob-private' }, icon('lock', 16), 'Stays on this phone, locked with your passcode.')],
+      title: 'Know what you can spend. Every day.', sub: 'bilyo sets aside your bills, debts and goals first. The rest is yours.',
+      body: () => h('p', { class: 'ob-note ob-private' }, icon('lock', 15), 'Stays on this phone, locked with your passcode.'),
       check: () => null },
     { id: 'name', kind: 'typing', title: 'What should I call you?', sub: 'Your first name is enough.',
       body: (x) => textField(x, 'name', 'First name', { autocomplete: 'given-name', autofocus: true, placeholder: 'First name' }),
@@ -385,47 +385,47 @@ function stateFromDraft(d) {
 /* ---------- The welcome screen ---------- */
 
 /*
- * The name is spelled on chunky calculator keys that type themselves, and can be pressed.
- * A coin flips beside the headline and a tape says what the app does, in one line.
+ * One calm stage in the brand colour with one character on it: the bilyo coin.
+ * It rolls in, blinks, and its eyes follow a finger. Everything else stays quiet.
+ * Pattern taken from real finance apps: one colour, one hero, one headline, one button.
  */
-const WELCOME_KEYS = [
-  { letter: 'b', tone: 'white', tilt: -5 },
-  { letter: 'i', tone: 'pink', tilt: 3 },
-  { letter: 'l', tone: 'blue', tilt: -2 },
-  { letter: 'y', tone: 'white', tilt: 4 },
-  { letter: 'o', tone: 'ink', tilt: -4 },
-];
-const WELCOME_TAPE = ['bills out', 'debts out', 'goals out', 'the rest is yours'];
-const WELCOME_COLOR = '#d4ff3a';
+const COIN_LOOK_RANGE = 7;
 
-function welcomeKeys() {
-  const key = (item, i) => h('button', { type: 'button', class: `fun-key is-${item.tone}`, style: `--tilt:${item.tilt}deg; --i:${i}`, 'aria-hidden': 'true', tabindex: '-1' },
-    h('span', { class: 'fun-key-base' }), h('span', { class: 'fun-key-top' }, item.letter));
-  return h('div', { class: 'fun-keys', role: 'img', 'aria-label': 'bilyo' }, WELCOME_KEYS.map(key));
-}
-
-/* Coins to play with: tap one and it spins. */
-function welcomeCoins() {
-  const coin = (tone, front, back) => {
-    const el = h('button', { type: 'button', class: `fun-coin is-${tone}`, tabindex: '-1',
-      onclick: () => { el.classList.remove('is-flicked'); void el.offsetWidth; el.classList.add('is-flicked'); } },
-    h('span', { class: 'fun-coin-spin' }, h('span', { class: 'fun-coin-face is-front' }, front), h('span', { class: 'fun-coin-face is-back' }, back)));
-    return el;
-  };
-  return h('div', { class: 'fun-play', 'aria-hidden': 'true' }, coin('big', 'KD', '='), coin('mid', '+', '%'), h('span', { class: 'fun-chip' }));
-}
-
-function welcomeTape() {
-  const run = () => WELCOME_TAPE.map((text) => h('span', {}, text, h('i', {})));
-  return h('div', { class: 'fun-tape', 'aria-hidden': 'true' }, h('div', { class: 'fun-tape-track' }, run(), run(), run()));
-}
-
-/* The browser bars take the welcome colour while it shows, then go back to the app's own. */
-function paintChrome(color) {
-  document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
-    if (!meta.dataset.own) meta.dataset.own = meta.content;
-    meta.content = color || meta.dataset.own;
-  });
+function welcomeStage() {
+  const NS = (tag, attrs, ...kids) => svg(tag, attrs, ...kids);
+  const eyes = NS('g', { class: 'coin-eyes' },
+    NS('ellipse', { class: 'coin-eye', cx: 121, cy: 136, rx: 7, ry: 10.5 }),
+    NS('ellipse', { class: 'coin-eye', cx: 157, cy: 136, rx: 7, ry: 10.5 }));
+  const hero = NS('g', { class: 'coin-hero' },
+    NS('circle', { class: 'coin-edge', cx: 147, cy: 147, r: 80 }),
+    NS('circle', { class: 'coin-face', cx: 139, cy: 141, r: 80 }),
+    NS('circle', { class: 'coin-ring', cx: 139, cy: 141, r: 63 }),
+    eyes);
+  const flat = (x, y, tone) => NS('g', { class: `coin-flat is-${tone}` },
+    NS('path', { class: 'coin-flat-side', d: `M${x - 46} ${y}v16a46 15 0 0 0 92 0v-16z` }),
+    NS('ellipse', { class: 'coin-flat-top', cx: x, cy: y, rx: 46, ry: 15 }));
+  const art = NS('svg', { viewBox: '0 0 320 250', class: 'stage-art', role: 'img', 'aria-label': 'A coin with eyes next to a small stack of coins' },
+    NS('ellipse', { class: 'stage-shadow', cx: 150, cy: 232, rx: 96, ry: 9 }),
+    NS('ellipse', { class: 'stage-shadow', cx: 258, cy: 234, rx: 52, ry: 7 }),
+    NS('g', { class: 'coin-stack' }, flat(258, 212, 'white'), flat(254, 193, 'ink'), flat(259, 174, 'white')),
+    NS('g', { class: 'coin-toss' },
+      NS('circle', { class: 'coin-edge is-pink', cx: 262, cy: 110, r: 19 }),
+      NS('circle', { class: 'coin-pink', cx: 259, cy: 108, r: 19 })),
+    NS('g', { class: 'coin-roll' }, hero));
+  const stage = h('div', { class: 'stage',
+    onpointermove: (event) => {
+      const box = art.getBoundingClientRect();
+      const dx = (event.clientX - (box.left + box.width * 0.43)) / box.width;
+      const dy = (event.clientY - (box.top + box.height * 0.55)) / box.height;
+      const clamp = (n) => Math.max(-1, Math.min(1, n * 2.2));
+      eyes.style.transform = `translate(${(clamp(dx) * COIN_LOOK_RANGE).toFixed(1)}px, ${(clamp(dy) * COIN_LOOK_RANGE * 0.7).toFixed(1)}px)`;
+    },
+    onpointerleave: () => { eyes.style.transform = ''; },
+    onclick: () => { hero.classList.remove('is-hopping'); void hero.getBoundingClientRect(); hero.classList.add('is-hopping'); },
+  },
+  h('p', { class: 'stage-name' }, 'bilyo'),
+  art);
+  return stage;
 }
 
 /* ---------- Running the flow ---------- */
@@ -444,7 +444,6 @@ function startOnboarding() {
     if (!isSaved) { message = 'Could not save on this device. Check that storage is allowed, then try again.'; paint(); return; }
     App.state = next;
     appEl.className = 'shell';
-    paintChrome(null);
     render();
     toast(next.pending.length ? `Welcome, ${next.profile.name}. Add your missing numbers when you can.` : `Welcome, ${next.profile.name}. Your plan is live.`);
   }
@@ -458,7 +457,6 @@ function startOnboarding() {
     const shown = message;
     message = '';
     appEl.className = 'shell onboarding';
-    paintChrome(step.isWelcome ? WELCOME_COLOR : null);
     appEl.replaceChildren(h('form', {
       class: `ob is-${step.kind} from-${direction}${step.isWelcome ? ' is-welcome' : ''}`, novalidate: true,
       onsubmit: (event) => {
@@ -478,7 +476,7 @@ function startOnboarding() {
       h('div', { class: 'ob-progress', role: 'progressbar', 'aria-label': 'Progress', 'aria-valuemin': 0, 'aria-valuemax': steps.length - 1, 'aria-valuenow': index },
         h('span', { style: `transform:scaleX(${index / (steps.length - 1)})` }))),
     h('div', { class: 'ob-stage' },
-      step.isWelcome && welcomeKeys(),
+      step.isWelcome && welcomeStage(),
       h('h1', { class: 'ob-title' }, step.title),
       h('p', { class: 'ob-sub' }, step.sub),
       h('div', { class: 'ob-body' }, step.body(draft, () => { direction = 'none'; paint(); })),
