@@ -246,7 +246,7 @@ function buildSteps(d) {
   const weak = WEAK_SPOTS.find((w) => w.value === d.weakSpot);
   const steps = [
     { id: 'welcome', kind: 'info', nextLabel: 'Get started', isWelcome: true,
-      title: 'Know what you can spend. Every day.', sub: 'A few quick questions. Then it builds your plan and tells you what to do each day.',
+      title: 'Know what you can spend. Every day.', sub: 'bilyo takes out your bills, debts and goals first. What is left is yours to spend today.',
       body: () => h('p', { class: 'ob-note ob-private' }, icon('lock', 16), 'Your answers stay on this phone, locked with your passcode.'),
       check: () => null },
     { id: 'name', kind: 'typing', title: 'What should I call you?', sub: 'Your first name is enough.',
@@ -382,6 +382,48 @@ function stateFromDraft(d) {
   };
 }
 
+/* ---------- The welcome picture ---------- */
+
+/*
+ * The month as a pie: bills, debts and goals are taken out first, and the slice
+ * that is left is pulled out of the circle. It shows what the app does before any words.
+ */
+const SPLIT_SIZE = 220;
+const SPLIT_PULL = 15;
+const SPLIT_PARTS = [
+  { key: 'yours', label: 'Yours today', from: 0, to: 85 },
+  { key: 'bills', label: 'Bills', from: 85, to: 235 },
+  { key: 'debts', label: 'Debts', from: 235, to: 300 },
+  { key: 'goals', label: 'Goals', from: 300, to: 360 },
+];
+
+function welcomeArt() {
+  const mid = SPLIT_SIZE / 2;
+  const radius = mid - SPLIT_PULL - 2;
+  const at = (degrees, length) => {
+    const turn = (degrees * Math.PI) / 180;
+    return [mid + Math.sin(turn) * length, mid - Math.cos(turn) * length];
+  };
+  const slice = (part) => {
+    const [x1, y1] = at(part.from, radius);
+    const [x2, y2] = at(part.to, radius);
+    const isWide = part.to - part.from > 180 ? 1 : 0;
+    return svg('path', { class: `split-slice is-${part.key}`, d: `M${mid} ${mid}L${x1.toFixed(2)} ${y1.toFixed(2)}A${radius} ${radius} 0 ${isWide} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}Z` });
+  };
+  const [yours, ...taken] = SPLIT_PARTS;
+  const [pullX, pullY] = at((yours.from + yours.to) / 2, SPLIT_PULL);
+  const pulled = svg('g', { class: 'split-pull', style: `--pull-x:${(pullX - mid).toFixed(2)}px; --pull-y:${(pullY - mid).toFixed(2)}px` }, slice(yours));
+  const pie = svg('svg', { viewBox: `0 0 ${SPLIT_SIZE} ${SPLIT_SIZE}`, class: 'split-pie', role: 'img',
+    'aria-label': 'A month of money as a circle. Bills, debts and goals are taken out. The slice that is left is yours to spend today.' },
+  ...taken.map(slice), pulled);
+  return [
+    h('p', { class: 'wordmark' }, h('span', { class: 'wordmark-dot' }), 'bilyo'),
+    h('div', { class: 'split' },
+      pie,
+      h('div', { class: 'split-key', 'aria-hidden': 'true' }, [...taken, yours].map((part) => h('span', { class: `is-${part.key}` }, h('i', {}), part.label)))),
+  ];
+}
+
 /* ---------- Running the flow ---------- */
 
 function startOnboarding() {
@@ -430,7 +472,7 @@ function startOnboarding() {
       h('div', { class: 'ob-progress', role: 'progressbar', 'aria-label': 'Progress', 'aria-valuemin': 0, 'aria-valuemax': steps.length - 1, 'aria-valuenow': index },
         h('span', { style: `transform:scaleX(${index / (steps.length - 1)})` }))),
     h('div', { class: 'ob-stage' },
-      step.isWelcome && h('span', { class: 'ob-mark' }, icon('pie', 34)),
+      step.isWelcome && welcomeArt(),
       h('h1', { class: 'ob-title' }, step.title),
       h('p', { class: 'ob-sub' }, step.sub),
       h('div', { class: 'ob-body' }, step.body(draft, () => { direction = 'none'; paint(); })),

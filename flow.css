@@ -23,9 +23,45 @@
 .is-choice .ob-foot .btn, .is-info .ob-foot .btn { box-shadow: 0 0 0 10px var(--bg); }
 .ob-foot .btn { height: 56px; border-radius: 18px; flex: none; }
 
-.is-welcome .ob-stage { margin-top: 18vh; }
-.ob-mark { width: 76px; height: 76px; border-radius: 22px; background: var(--ink); color: var(--bg); display: grid; place-items: center; margin-bottom: 28px; }
+/* Welcome: the month as a pie, with the owner's slice pulled out. */
+:root { --sun: #f2ac1c; --slice-bills: #3d5a80; --slice-debts: #b5574f; --slice-goals: #3f8f68; }
+@media (prefers-color-scheme: dark) { :root { --sun: #ffc233; --slice-bills: #5d7fae; --slice-debts: #d0716a; --slice-goals: #5bb587; } }
+.is-welcome .ob-stage { margin-top: 4px; flex: 1; }
 .is-welcome .ob-title { font-size: clamp(2.125rem, 10vw, 2.75rem); }
+.wordmark { display: flex; align-items: center; gap: 8px; height: var(--tap); font-family: var(--font-round); font-size: 1.5rem; font-weight: 700; letter-spacing: -0.03em; }
+.wordmark-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--sun); }
+.split { display: flex; align-items: center; gap: clamp(14px, 5vw, 26px); margin: clamp(14px, 5vh, 44px) 0 clamp(18px, 5vh, 44px) -6px; }
+.split-pie { width: min(50vw, 236px); height: auto; flex: none; overflow: visible; }
+.split-slice { stroke: var(--bg); stroke-width: 3; stroke-linejoin: round; transform-box: view-box; transform-origin: center; }
+.split-slice.is-bills { fill: var(--slice-bills); }
+.split-slice.is-debts { fill: var(--slice-debts); }
+.split-slice.is-goals { fill: var(--slice-goals); }
+.split-slice.is-yours { fill: var(--sun); }
+.split-pull { transform: translate(var(--pull-x), var(--pull-y)); }
+.split-key { display: flex; flex-direction: column; gap: 12px; font-size: var(--text-sub); font-weight: 600; color: var(--ink-2); }
+.split-key span { display: flex; align-items: center; gap: 9px; white-space: nowrap; }
+.split-key i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.split-key .is-bills i { background: var(--slice-bills); }
+.split-key .is-debts i { background: var(--slice-debts); }
+.split-key .is-goals i { background: var(--slice-goals); }
+.split-key .is-yours { color: var(--ink); font-size: var(--text-body); font-weight: 700; margin-top: 4px; }
+.split-key .is-yours i { background: var(--sun); width: 12px; height: 12px; }
+@media (prefers-reduced-motion: no-preference) {
+  .is-welcome .split-slice { animation: slice-in 560ms var(--ease-out) both; }
+  .is-welcome .split-slice.is-bills { animation-delay: 120ms; }
+  .is-welcome .split-slice.is-debts { animation-delay: 260ms; }
+  .is-welcome .split-slice.is-goals { animation-delay: 400ms; }
+  .is-welcome .split-slice.is-yours { animation-delay: 540ms; }
+  .is-welcome .split-pull { animation: slice-pull 700ms var(--ease-out) 1050ms both; }
+  .is-welcome .split-key span { animation: key-in 420ms var(--ease-out) both; }
+  .is-welcome .split-key span:nth-child(1) { animation-delay: 220ms; }
+  .is-welcome .split-key span:nth-child(2) { animation-delay: 360ms; }
+  .is-welcome .split-key span:nth-child(3) { animation-delay: 500ms; }
+  .is-welcome .split-key span:nth-child(4) { animation-delay: 1150ms; }
+}
+@keyframes slice-in { from { opacity: 0; transform: scale(0.72) rotate(-24deg); } }
+@keyframes slice-pull { from { transform: translate(0, 0); } }
+@keyframes key-in { from { opacity: 0; transform: translateX(-8px); } }
 .ob-private { display: flex; align-items: center; gap: 8px; }
 
 .ob-text input { height: 58px; width: 100%; border: 0; border-radius: 18px; background: var(--surface); padding: 0 18px; font-size: 1.1875rem; }
