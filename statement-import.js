@@ -162,15 +162,27 @@ function openStatementReview(fileName, entries, skipped, closing, check = {}, sa
   }
 
   /* The owner picked for one entry: entries from the same merchant they have not set themselves follow it. */
+  /*
+   * The owner picked for one entry. Only that entry changes: the same place can mean different
+   * things on different days. If other entries from that place differ, a button offers to match them.
+   */
+  let offer = null;
   function pickByHand(i, value) {
     touched[i] = true;
     setPick(i, value);
-    const followers = value === SKIP ? [] : sameMerchant(i).filter((j) => !touched[j]);
-    followers.forEach((j) => { touched[j] = true; setPick(j, value); });
+    const others = value === SKIP ? [] : sameMerchant(i).filter((j) => picks[j] !== value);
+    offer = others.length ? { from: i, value, others } : null;
     paintPickers();
     refreshCount();
     saveReview();
-    if (followers.length) toast(`Also set on ${followers.length} more from the same place`);
+  }
+
+  function applyOffer() {
+    offer.others.forEach((j) => { touched[j] = true; setPick(j, offer.value); });
+    offer = null;
+    paintPickers();
+    refreshCount();
+    saveReview();
   }
 
   function askNewCategory(i) {
@@ -219,8 +231,10 @@ function openStatementReview(fileName, entries, skipped, closing, check = {}, sa
     const { noteSlot } = rows[i];
     if (picks[i] === SKIP) { noteSlot.replaceChildren(); return; }
     const isOpen = notes[i] !== '' || picks[i].slice(2) === 'Other' || shouldFocus;
-    noteSlot.replaceChildren(isOpen ? noteField(i, shouldFocus)
-      : h('button', { type: 'button', class: 'link-quiet review-note-add', onclick: () => paintNote(i, true) }, 'Add a note'));
+    const match = offer && offer.from === i && h('button', { type: 'button', class: 'pill review-match', onclick: applyOffer },
+      `Set the other ${offer.others.length} from here to ${offer.value.slice(2)} too`);
+    noteSlot.replaceChildren(...[match, isOpen ? noteField(i, shouldFocus)
+      : h('button', { type: 'button', class: 'link-quiet review-note-add', onclick: () => paintNote(i, true) }, 'Add a note')].filter(Boolean));
   }
 
   function paintPickers() { rows.forEach(({ slot }, i) => { slot.replaceChildren(picker(i)); paintNote(i); }); }
@@ -274,7 +288,7 @@ function openStatementReview(fileName, entries, skipped, closing, check = {}, sa
   },
   h('div', { class: 'grabber' }),
   h('h2', { class: 'sheet-title' }, `${entries.length} new ${entries.length === 1 ? 'entry' : 'entries'}`),
-  h('p', { class: 'sheet-note' }, `From ${fileName}.${skippedNote} Check the categories, then add. Changing one also changes the others from the same place.`),
+  h('p', { class: 'sheet-note' }, `From ${fileName}.${skippedNote} Check the categories, then add.`),
   check.checked > 0 && h('p', { class: check.mismatched ? 'ob-warning' : 'check-ok' }, check.mismatched
     ? `${check.mismatched} of ${check.checked} entries do not add up with the statement's own balance. Check those amounts before adding.`
     : `Checked against the statement's running balance: all ${check.checked} entries add up.`),
@@ -310,11 +324,20 @@ function resumeStatementReview() {
 function addStatementEntries(entries, picks, cashChoice, closing, lists, notes = []) {
   const base = App.state;
   const learned = { ...(base.rules || {}) };
+  /* A place is only remembered when all its entries got the same category. Mixed places are guessed fresh each time. */
+  const byPlace = new Map();
+  entries.forEach((entry, i) => {
+    if (picks[i] === SKIP) return;
+    const place = normalizeDesc(entry.desc);
+    byPlace.set(place, (byPlace.get(place) || new Set()).add(picks[i]));
+  });
   const added = [];
   entries.forEach((entry, i) => {
     const pick = picks[i];
     if (pick === SKIP) return;
-    if (pick !== choiceValue(entry.type, entry.category)) learned[normalizeDesc(entry.desc)] = pick;
+    const place = normalizeDesc(entry.desc);
+    if (byPlace.get(place).size > 1) delete learned[place];
+    else if (pick !== choiceValue(entry.type, entry.category)) learned[place] = pick;
     added.push({
       id: uid(),
       type: pick.startsWith('i:') ? 'income' : 'expense',
