@@ -30,7 +30,8 @@ function showLock() {
       }
       App.state = opened;
       appEl.className = 'shell';
-      if (opened.profile) render(); else startOnboarding();
+      if (opened.profile) render();
+      else { startOnboarding(); if (opened.draft) toast('Welcome back. Carrying on where you stopped.'); }
     },
   },
   h('span', { class: 'glyph ink lock-glyph' }, icon('lock', 26)),

@@ -305,7 +305,7 @@ function buildSteps(d) {
     { id: 'name', kind: 'typing', title: 'What should I call you?', sub: 'Your first name is enough.',
       body: (x) => textField(x, 'name', 'First name', { autocomplete: 'given-name', autofocus: true, placeholder: 'First name' }),
       check: (x) => (x.name.trim() ? null : 'Type your first name.') },
-    { id: 'passcode', kind: 'typing', title: 'Lock it with a passcode.', sub: 'Your numbers are encrypted on this phone. Forget the passcode and they are gone for good.',
+    !d.isLocked && { id: 'passcode', kind: 'typing', title: 'Lock it with a passcode.', sub: 'Your numbers are encrypted on this phone. Forget the passcode and they are gone for good.',
       body: (x) => [
         textField(x, 'passcode', 'Passcode', { type: 'password', autocomplete: 'new-password', autofocus: true, placeholder: `Passcode, ${MIN_PASSCODE} or more` }),
         textField(x, 'passcode2', 'Passcode again', { type: 'password', autocomplete: 'new-password', placeholder: 'Type it again' }),
@@ -392,6 +392,7 @@ function buildSteps(d) {
       skipLabel: 'Not now', skip: (x) => { x.aiKey = ''; },
       body: (x) => [
         textField(x, 'aiKey', 'Anthropic API key', { type: 'password', placeholder: 'Paste your Anthropic key', autocapitalize: 'off', spellcheck: 'false' }),
+        h('p', { class: 'ob-note' }, 'You can leave to get the key: your answers are saved, and your passcode brings you back to this question.'),
         h('p', { class: 'ob-note' }, 'Get a key at platform.claude.com. When you ask the advisor something, a summary of your numbers goes to Anthropic to get the answer. Nothing is sent at any other time.'),
       ],
       check: (x) => (x.aiKey.trim() === '' || KEY_PATTERN.test(x.aiKey.trim()) ? null : 'That does not look like an Anthropic key. Clear the box to skip.') },
@@ -399,7 +400,7 @@ function buildSteps(d) {
       title: `Your plan is ${draftMissing(d).length ? 'started' : 'ready'}, ${d.name.trim() || 'friend'}.`,
       sub: draftMissing(d).length ? 'Some numbers are still missing. Add them when you have them.' : 'Built from your answers. This is what the app will hold you to.',
       body: (x) => planSummary(x), check: () => null });
-  return steps;
+  return steps.filter(Boolean);
 }
 
 /* ---------- Turning answers into saved data ---------- */
@@ -455,18 +456,47 @@ function paintChrome(color) {
 
 /* ---------- Running the flow ---------- */
 
+/*
+ * Sign-up survives leaving the page. As soon as the passcode is chosen the answers are saved,
+ * encrypted like everything else, after every screen. Coming back asks for the passcode and
+ * carries on from the same question. `saved` is what an earlier visit left behind.
+ */
 function startOnboarding() {
-  const draft = newDraft();
-  let currentId = 'welcome';
+  const saved = App.state && App.state.draft;
+  const draft = { ...newDraft(), ...(saved ? saved.answers : {}) };
+  let currentId = saved ? saved.step : 'welcome';
   let message = '';
   let direction = 'forward';
   let shownProgress = 0;
+  let isDone = false;
+
+  function saveDraft() {
+    if (isDone || !Vault.isOpen()) return Promise.resolve(false);
+    const { passcode, passcode2, ...answers } = draft;
+    App.state = { ...emptyState(draft.currency), draft: { step: currentId, answers } };
+    return Vault.save(App.state);
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveDraft(); });
+
+  /* Choosing the passcode creates the locked store, so everything after it can be saved. */
+  async function lockIn(button) {
+    button.disabled = true;
+    button.textContent = 'Locking…';
+    const isSaved = await Vault.create(draft.passcode, emptyState(draft.currency));
+    if (!isSaved) return false;
+    draft.passcode = '';
+    draft.passcode2 = '';
+    draft.isLocked = true;
+    return true;
+  }
 
   async function finish(button) {
     button.disabled = true;
     button.textContent = 'Locking your data…';
     const next = stateFromDraft(draft);
-    const isSaved = await Vault.create(draft.passcode, next);
+    isDone = true;
+    const isSaved = Vault.isOpen() ? await Vault.save(next) : await Vault.create(draft.passcode, next);
+    if (!isSaved) isDone = false;
     if (!isSaved) { message = 'Could not save on this device. Check that storage is allowed, then try again.'; paint(); return; }
     App.state = next;
     appEl.className = 'shell';
@@ -486,6 +516,7 @@ function startOnboarding() {
   }
 
   function paint() {
+    saveDraft();
     const steps = buildSteps(draft);
     const index = Math.max(0, steps.findIndex((s) => s.id === currentId));
     const step = steps[index];
@@ -505,13 +536,18 @@ function startOnboarding() {
         if (PAD_KEYS.includes(key)) { event.preventDefault(); padPress(key, draft); }
       },
       class: `ob is-${step.kind} from-${direction}${step.isWelcome ? ' is-welcome' : ''}${padFields.length ? ' has-pad' : ''}`, novalidate: true,
-      onsubmit: (event) => {
+      onsubmit: async (event) => {
         event.preventDefault();
         message = step.check(draft) || '';
         if (message) { direction = 'none'; paint(); return; }
         if (step.isLast) { finish(next); return; }
-        const after = buildSteps(draft);
-        currentId = after[after.findIndex((s) => s.id === step.id) + 1].id;
+        const stepsBefore = buildSteps(draft);
+        const nextId = stepsBefore[stepsBefore.findIndex((s) => s.id === step.id) + 1].id;
+        if (step.id === 'passcode' && !(await lockIn(next))) {
+          message = 'Could not save on this device. Check that storage is allowed, then try again.';
+          direction = 'none'; paint(); return;
+        }
+        currentId = nextId;
         direction = 'forward';
         paint();
         window.scrollTo({ top: 0 });
