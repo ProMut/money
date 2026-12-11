@@ -392,7 +392,7 @@ function buildSteps(d) {
       skipLabel: 'Not now', skip: (x) => { x.aiKey = ''; },
       body: (x) => [
         textField(x, 'aiKey', 'Anthropic API key', { type: 'password', placeholder: 'Paste your Anthropic key', autocapitalize: 'off', spellcheck: 'false' }),
-        h('p', { class: 'ob-note' }, 'Get a key at console.anthropic.com. When you ask the advisor something, a summary of your numbers goes to Anthropic to get the answer. Nothing is sent at any other time.'),
+        h('p', { class: 'ob-note' }, 'Get a key at platform.claude.com. When you ask the advisor something, a summary of your numbers goes to Anthropic to get the answer. Nothing is sent at any other time.'),
       ],
       check: (x) => (x.aiKey.trim() === '' || KEY_PATTERN.test(x.aiKey.trim()) ? null : 'That does not look like an Anthropic key. Clear the box to skip.') },
     { id: 'plan', kind: 'info', isLast: true, nextLabel: 'Start',

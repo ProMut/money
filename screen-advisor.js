@@ -65,7 +65,7 @@ function keySetupCard() {
     h('h2', { class: 'verdict-title' }, 'Turn on your AI advisor'),
     h('p', { class: 'insight' }, 'It reads your real numbers and answers like a strict money coach. It runs on Claude, the most capable AI model available.'),
     h('ol', { class: 'setup-steps' },
-      h('li', {}, 'On any browser, open console.anthropic.com and create an account.'),
+      h('li', {}, 'On any browser, open platform.claude.com and create an account.'),
       h('li', {}, 'Add a little credit, then create an API key.'),
       h('li', {}, 'Paste the key below.')),
     h('div', { class: 'field' }, input),
