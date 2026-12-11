@@ -122,8 +122,10 @@ function openStatementReview(fileName, entries, skipped, closing, check = {}, sa
   const lists = saved ? saved.lists : { categories: [...state.categories], sources: [...state.sources] };
   const picks = saved ? [...saved.picks] : entries.map((e) => (e.isTwin ? SKIP : choiceValue(e.type, e.category)));
   const touched = saved ? [...saved.touched] : entries.map(() => false);
+  /* The owner's own words for a one-off entry, e.g. what an "Other" payment was. */
+  const notes = saved && saved.notes ? [...saved.notes] : entries.map(() => '');
   const saveReview = () => App.commit({ ...App.state, review: {
-    fileName, skipped, closing, picks, touched, lists,
+    fileName, skipped, closing, picks, touched, lists, notes,
     check: { checked: check.checked || 0, mismatched: check.mismatched || 0 },
     entries: entries.map(({ date, desc, amount, type, category, isTwin, importKey }) => ({ date, desc, amount, type, category, isTwin, importKey })),
   } }, { silent: true });
@@ -143,14 +145,15 @@ function openStatementReview(fileName, entries, skipped, closing, check = {}, sa
     const place = at >= 0 && entry.desc.slice(at + 1).trim() ? entry.desc.slice(at + 1).trim() : entry.desc;
     const how = at > 0 ? entry.desc.slice(0, at).trim() : '';
     const slot = h('div', { class: 'review-pick' });
+    const noteSlot = h('div', { class: 'review-note' });
     const row = h('div', { class: `review-row${entry.isTwin ? ' is-skipped' : ''}` },
       h('div', { class: 'review-top' },
         h('div', { class: 'cell-body' },
           h('p', { class: 'cell-title review-name' }, place),
           h('p', { class: 'cell-sub' }, [shownDate, how, entry.isTwin && 'looks like one you added by hand'].filter(Boolean).join(' · '))),
         h('span', { class: `cell-value${entry.type === 'income' ? ' pos' : ''}` }, (entry.type === 'income' ? '+' : '') + App.money(entry.amount))),
-      slot);
-    return { row, slot };
+      slot, noteSlot);
+    return { row, slot, noteSlot };
   });
 
   function setPick(i, value) {
@@ -203,7 +206,24 @@ function openStatementReview(fileName, entries, skipped, closing, check = {}, sa
     return select;
   }
 
-  function paintPickers() { rows.forEach(({ slot }, i) => slot.replaceChildren(picker(i))); }
+  /* "Other" always asks what it was; any other entry can take a note too. */
+  function noteField(i, shouldFocus) {
+    const input = h('input', { type: 'text', maxlength: MAX_TEXT, value: notes[i], placeholder: 'What was this? (optional)', 'aria-label': `Note for ${entries[i].desc}`, enterkeyhint: 'done',
+      oninput: () => { notes[i] = input.value; }, onchange: saveReview,
+      onkeydown: (event) => { if (event.key === 'Enter') { event.preventDefault(); input.blur(); } } });
+    if (shouldFocus) setTimeout(() => input.focus(), 0);
+    return input;
+  }
+
+  function paintNote(i, shouldFocus = false) {
+    const { noteSlot } = rows[i];
+    if (picks[i] === SKIP) { noteSlot.replaceChildren(); return; }
+    const isOpen = notes[i] !== '' || picks[i].slice(2) === 'Other' || shouldFocus;
+    noteSlot.replaceChildren(isOpen ? noteField(i, shouldFocus)
+      : h('button', { type: 'button', class: 'link-quiet review-note-add', onclick: () => paintNote(i, true) }, 'Add a note'));
+  }
+
+  function paintPickers() { rows.forEach(({ slot }, i) => { slot.replaceChildren(picker(i)); paintNote(i); }); }
 
   /* Ask the AI. It only fills entries the owner has not set by hand. */
   const hasKey = Boolean(state.ai.key);
@@ -248,7 +268,7 @@ function openStatementReview(fileName, entries, skipped, closing, check = {}, sa
         categories: lists.categories.filter((c) => state.categories.includes(c) || picks.includes(`e:${c}`)),
         sources: lists.sources.filter((c) => state.sources.includes(c) || picks.includes(`i:${c}`)),
       };
-      addStatementEntries(entries, picks, balanceSelect ? balanceSelect.value : '', closing, kept);
+      addStatementEntries(entries, picks, balanceSelect ? balanceSelect.value : '', closing, kept, notes);
       sheet.close();
     },
   },
@@ -287,7 +307,7 @@ function resumeStatementReview() {
   openStatementReview(r.fileName, r.entries, r.skipped, r.closing, r.check, r);
 }
 
-function addStatementEntries(entries, picks, cashChoice, closing, lists) {
+function addStatementEntries(entries, picks, cashChoice, closing, lists, notes = []) {
   const base = App.state;
   const learned = { ...(base.rules || {}) };
   const added = [];
@@ -300,7 +320,8 @@ function addStatementEntries(entries, picks, cashChoice, closing, lists) {
       type: pick.startsWith('i:') ? 'income' : 'expense',
       amount: entry.amount,
       category: pick.slice(2),
-      note: entry.desc,
+      note: ((notes[i] || '').trim() || entry.desc).slice(0, MAX_TEXT),
+      bank: entry.desc,
       date: entry.date,
       importKey: entry.importKey,
     });
