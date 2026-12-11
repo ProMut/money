@@ -103,77 +103,166 @@ async function handleStatement(file) {
 }
 
 const choiceValue = (type, category) => `${type === 'income' ? 'i' : 'e'}:${category}`;
+const NEW_CHOICE = 'new';
+const CATEGORY_NAME_LIMIT = 24;
 
-function categorySelect(entry, onPick) {
-  const state = App.state;
-  const current = entry.isTwin ? SKIP : choiceValue(entry.type, entry.category);
-  const option = (value, label) => h('option', { value, selected: value === current }, label);
-  const select = h('select', { 'aria-label': `Category for ${entry.desc}`, onchange: () => onPick(select.value) },
-    h('optgroup', { label: 'Spending' }, state.categories.map((name) => option(`e:${name}`, name))),
-    h('optgroup', { label: 'Income' }, state.sources.map((name) => option(`i:${name}`, name))),
-    option(SKIP, 'Skip this one'));
-  return select;
-}
-
+/*
+ * The review page. Each entry has a category picker. Changing one also changes the other
+ * entries from the same merchant, a new category can be typed in right here, and the AI
+ * advisor can guess all of them when the owner asks it to.
+ * `lists` holds the categories as they stand on this page, including ones added here.
+ */
 function openStatementReview(fileName, entries, skipped, closing, check = {}) {
   const sheet = document.getElementById('sheet');
   const state = App.state;
+  const lists = { categories: [...state.categories], sources: [...state.sources] };
   const picks = entries.map((e) => (e.isTwin ? SKIP : choiceValue(e.type, e.category)));
+  const touched = entries.map(() => false);
   const submit = h('button', { type: 'submit', class: 'btn primary' });
   const refreshCount = () => {
     const count = picks.filter((p) => p !== SKIP).length;
     submit.textContent = count ? `Add ${count}` : 'Nothing to add';
     submit.disabled = !count;
   };
+  const sameMerchant = (i) => entries.map((e, j) => j).filter((j) => j !== i && !entries[j].isTwin && entries[j].type === entries[i].type
+    && normalizeDesc(entries[j].desc) === normalizeDesc(entries[i].desc));
 
   const rows = entries.map((entry, i) => {
-    const row = h('div', { class: `review-row${entry.isTwin ? ' is-skipped' : ''}` });
     const shownDate = parseDate(entry.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-    row.append(
+    /* Bank lines read "UTap KNET POS @SHOP": the shop is what the owner recognises, so it leads. */
+    const at = entry.desc.lastIndexOf('@');
+    const place = at >= 0 && entry.desc.slice(at + 1).trim() ? entry.desc.slice(at + 1).trim() : entry.desc;
+    const how = at > 0 ? entry.desc.slice(0, at).trim() : '';
+    const slot = h('div', { class: 'review-pick' });
+    const row = h('div', { class: `review-row${entry.isTwin ? ' is-skipped' : ''}` },
       h('div', { class: 'review-top' },
         h('div', { class: 'cell-body' },
-          h('p', { class: 'cell-title' }, entry.desc),
-          h('p', { class: 'cell-sub' }, entry.isTwin ? `${shownDate} · looks like one you added by hand` : shownDate)),
+          h('p', { class: 'cell-title review-name' }, place),
+          h('p', { class: 'cell-sub' }, [shownDate, how, entry.isTwin && 'looks like one you added by hand'].filter(Boolean).join(' · '))),
         h('span', { class: `cell-value${entry.type === 'income' ? ' pos' : ''}` }, (entry.type === 'income' ? '+' : '') + App.money(entry.amount))),
-      categorySelect(entry, (value) => {
-        picks[i] = value;
-        row.classList.toggle('is-skipped', value === SKIP);
-        refreshCount();
-      }));
-    return row;
+      slot);
+    return { row, slot };
   });
+
+  function setPick(i, value) {
+    picks[i] = value;
+    rows[i].row.classList.toggle('is-skipped', value === SKIP);
+  }
+
+  /* The owner picked for one entry: entries from the same merchant they have not set themselves follow it. */
+  function pickByHand(i, value) {
+    touched[i] = true;
+    setPick(i, value);
+    const followers = value === SKIP ? [] : sameMerchant(i).filter((j) => !touched[j]);
+    followers.forEach((j) => { touched[j] = true; setPick(j, value); });
+    paintPickers();
+    refreshCount();
+    if (followers.length) toast(`Also set on ${followers.length} more from the same place`);
+  }
+
+  function askNewCategory(i) {
+    const isIncome = entries[i].type === 'income';
+    const input = h('input', { type: 'text', maxlength: CATEGORY_NAME_LIMIT, placeholder: isIncome ? 'New income source' : 'New category', 'aria-label': isIncome ? 'New income source name' : 'New category name', enterkeyhint: 'done' });
+    const save = () => {
+      const name = input.value.trim();
+      if (!name) { paintPickers(); return; }
+      const list = isIncome ? lists.sources : lists.categories;
+      const existing = list.find((c) => c.toLowerCase() === name.toLowerCase());
+      if (!existing) list.splice(isIncome ? list.length : Math.max(list.indexOf('Other'), 0), 0, name);
+      pickByHand(i, choiceValue(entries[i].type, existing || name));
+    };
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') { event.preventDefault(); save(); }
+      if (event.key === 'Escape') { event.preventDefault(); paintPickers(); }
+    });
+    rows[i].slot.replaceChildren(h('div', { class: 'review-new' }, input,
+      h('button', { type: 'button', class: 'pill', onclick: save }, 'Add'),
+      h('button', { type: 'button', class: 'pill soft', onclick: () => paintPickers() }, 'Cancel')));
+    input.focus();
+  }
+
+  function picker(i) {
+    const option = (value, label) => h('option', { value, selected: value === picks[i] }, label);
+    const select = h('select', { 'aria-label': `Category for ${entries[i].desc}`, onchange: () => {
+      if (select.value === NEW_CHOICE) askNewCategory(i); else pickByHand(i, select.value);
+    } },
+    h('optgroup', { label: 'Spending' }, lists.categories.map((name) => option(`e:${name}`, name))),
+    h('optgroup', { label: 'Income' }, lists.sources.map((name) => option(`i:${name}`, name))),
+    option(NEW_CHOICE, entries[i].type === 'income' ? '＋ New income source…' : '＋ New category…'),
+    option(SKIP, 'Skip this one'));
+    return select;
+  }
+
+  function paintPickers() { rows.forEach(({ slot }, i) => slot.replaceChildren(picker(i))); }
+
+  /* Ask the AI. It only fills entries the owner has not set by hand. */
+  const hasKey = Boolean(state.ai.key);
+  const guessButton = h('button', { type: 'button', class: 'btn quiet review-guess', onclick: async () => {
+    guessButton.disabled = true;
+    guessButton.textContent = 'Guessing…';
+    try {
+      const guesses = await aiGuessCategories(entries.filter((e) => !e.isTwin), lists.categories, lists.sources);
+      let changed = 0;
+      entries.forEach((entry, i) => {
+        const name = guesses.get(`${entry.type}|${entry.desc}`);
+        if (!name || touched[i] || entry.isTwin) return;
+        const list = entry.type === 'income' ? lists.sources : lists.categories;
+        if (!list.includes(name)) list.splice(Math.max(list.indexOf('Other'), 0), 0, name);
+        const value = choiceValue(entry.type, name);
+        if (picks[i] !== value) changed += 1;
+        setPick(i, value);
+      });
+      paintPickers();
+      refreshCount();
+      toast(changed ? `${changed} ${changed === 1 ? 'category' : 'categories'} changed. Check them before adding.` : 'The AI agreed with the categories already set.');
+      guessButton.textContent = 'Guess again with AI';
+    } catch (err) {
+      console.error('Could not guess categories:', err);
+      toast(err && err.message ? err.message : 'The AI could not guess these. Try again.');
+      guessButton.textContent = 'Guess the categories with AI';
+    }
+    guessButton.disabled = false;
+  } }, 'Guess the categories with AI');
 
   const balanceSelect = closing != null ? h('select', { name: 'cash' },
     h('option', { value: '' }, 'Leave my spendable money as it is'),
     h('option', { value: 'set', selected: state.profile.cashFromStatement === true }, `Yes, I now have ${App.money(closing)} to spend`)) : null;
 
   const skippedNote = skipped ? ` ${skipped} already added, left out.` : '';
-  const sampleNote = '';
   sheet.replaceChildren(h('form', {
     onsubmit: (event) => {
       event.preventDefault();
-      addStatementEntries(entries, picks, balanceSelect ? balanceSelect.value : '', closing);
+      /* Keep a new category only if an entry ends up using it. */
+      const kept = {
+        categories: lists.categories.filter((c) => state.categories.includes(c) || picks.includes(`e:${c}`)),
+        sources: lists.sources.filter((c) => state.sources.includes(c) || picks.includes(`i:${c}`)),
+      };
+      addStatementEntries(entries, picks, balanceSelect ? balanceSelect.value : '', closing, kept);
       sheet.close();
     },
   },
   h('div', { class: 'grabber' }),
   h('h2', { class: 'sheet-title' }, `${entries.length} new ${entries.length === 1 ? 'entry' : 'entries'}`),
-  h('p', { class: 'sheet-note' }, `From ${fileName}.${skippedNote}${sampleNote} Check the categories, then add.`),
+  h('p', { class: 'sheet-note' }, `From ${fileName}.${skippedNote} Check the categories, then add. Changing one also changes the others from the same place.`),
   check.checked > 0 && h('p', { class: check.mismatched ? 'ob-warning' : 'check-ok' }, check.mismatched
     ? `${check.mismatched} of ${check.checked} entries do not add up with the statement's own balance. Check those amounts before adding.`
     : `Checked against the statement's running balance: all ${check.checked} entries add up.`),
-  h('div', { class: 'group' }, rows),
+  hasKey
+    ? [guessButton, h('p', { class: 'privacy' }, 'This sends only the descriptions of these entries to Anthropic. No amounts, dates or balances.')]
+    : h('p', { class: 'privacy' }, 'Turn on the AI advisor in the Advisor tab and it can guess these categories for you.'),
+  h('div', { class: 'group' }, rows.map(({ row }) => row)),
   balanceSelect && h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Is the closing balance all your spendable money?'), balanceSelect),
-  h('p', { class: 'privacy' }, 'Read on this device. The file itself is not uploaded anywhere.'),
+  h('p', { class: 'privacy' }, 'The statement is read on this device. The file itself is not uploaded anywhere.'),
   h('div', { class: 'sheet-actions' },
     h('button', { type: 'button', class: 'btn quiet', onclick: () => sheet.close() }, 'Cancel'),
     submit)));
+  paintPickers();
   refreshCount();
   sheet.showModal();
   sheet.scrollTop = 0;
 }
 
-function addStatementEntries(entries, picks, cashChoice, closing) {
+function addStatementEntries(entries, picks, cashChoice, closing, lists) {
   const base = App.state;
   const learned = { ...(base.rules || {}) };
   const added = [];
@@ -198,6 +287,8 @@ function addStatementEntries(entries, picks, cashChoice, closing) {
   Object.assign(App.view, { tab: 'activity', month: monthKey(latest), filter: 'all', category: null, query: '' });
   App.commit({
     ...base,
+    categories: lists ? lists.categories : base.categories,
+    sources: lists ? lists.sources : base.sources,
     rules: learned,
     transactions: [...base.transactions, ...added],
     cash: cashChoice === 'set' ? { amount: closing, date: lastOnStatement } : base.cash,

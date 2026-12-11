@@ -29,13 +29,13 @@ const OPENING_BALANCE = /(?:opening balance|balance brought forward|brought forw
 const INCOME_WORDS = /salary|payroll|deposit|refund|transfer from|incoming|راتب|ايداع|إيداع/i;
 
 const CATEGORY_HINTS = [
-  [/talabat|deliveroo|carriage|restaurant|cafe|coffee|starbucks|mcdonald|kfc|burger|pizza|bakery|shawarma/, 'Dining out'],
+  [/talabat|deliveroo|carriage|restaurant|cafe|coffee|starbucks|mcdonald|\bkfc\b|burger|pizza|bakery|bakehouse|shawarma/, 'Dining out'],
   [/sultan|lulu|carrefour|co-?op|jamiya|supermarket|grocer|saveco|monoprix|city centre/, 'Groceries'],
-  [/knpc|oula|alfa|fuel|petrol|careem|uber|taxi|parking|garage/, 'Transport'],
-  [/zain|ooredoo|stc\b|netflix|spotify|apple\.com|icloud|google|electric|internet|subscription|shahid|osn/, 'Bills & subscriptions'],
+  [/\bknpc\b|\boula\b|\balfa\b|fuel|petrol|careem|\buber\b|taxi|parking|garage/, 'Transport'],
+  [/\bzain\b|ooredoo|\bstc\b|netflix|spotify|apple\.com|icloud|google|electric|internet|subscription|shahid|\bosn\b/, 'Bills & subscriptions'],
   [/pharmacy|clinic|hospital|dental|medical|boots/, 'Health'],
   [/airways|airline|hotel|booking\.com|airbnb|jazeera/, 'Travel'],
-  [/amazon|noon|zara|h&m|ikea|xcite|eureka|mall|store|shein/, 'Shopping'],
+  [/amazon|\bnoon\b|\bzara\b|h&m|ikea|xcite|eureka|\bmall\b|\bstore\b|shein/, 'Shopping'],
   [/\brent\b|landlord/, 'Housing'],
   [/loan|instal?lment|card payment/, 'Debt payments'],
 ];

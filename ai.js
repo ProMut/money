@@ -148,6 +148,50 @@ function verifyAiKey(key) {
  * Backup reader for statements the built-in reader cannot understand.
  * The statement text is sent to the AI, which returns the entries as JSON.
  */
+/*
+ * Sorts statement entries into categories. Only the descriptions and whether each is money in
+ * or out are sent, never amounts, dates or balances. Returns a Map: description -> category name.
+ * The AI may suggest a new spending category when several entries share a kind none covers.
+ */
+const AI_NEW_CATEGORY_LIMIT = 4;
+const AI_CATEGORY_NAME_LIMIT = 24;
+
+async function aiGuessCategories(entries, categories, sources) {
+  const { state } = App;
+  const unique = [...new Map(entries.map((e) => [`${e.type}|${e.desc}`, { desc: e.desc, type: e.type }])).values()];
+  const system = [
+    'You sort bank statement lines into categories for a personal finance app. The statement is from a bank in Kuwait.',
+    'Lines often look like "UTap KNET POS @MERCHANT" or "POS PAYMENT @MERCHANT": the merchant name after @ is what matters. "WAMD" is a person-to-person transfer.',
+    `Spending categories: ${categories.join(', ')}.`,
+    `Income sources: ${sources.join(', ')}.`,
+    'Reply with JSON only: an array of {"n": line number, "category": name}, one object per line, no words before or after.',
+    'For a line marked "out" pick a spending category. For a line marked "in" pick an income source. Use the names exactly as given.',
+    `You may introduce a new spending category only when at least two lines clearly share a kind that no listed category covers. Keep it to ${AI_NEW_CATEGORY_LIMIT} new ones at most, each one to three plain words.`,
+    'If you do not recognise a merchant, do not guess: use "Other" for spending and "Other income" for income.',
+  ].join('\n');
+  const lines = unique.map((e, n) => `${n}. [${e.type === 'income' ? 'in' : 'out'}] ${e.desc}`).join('\n');
+  const result = await callClaude({ key: state.ai.key, preferred: state.ai.model, system, messages: [{ role: 'user', content: lines }] });
+  const start = result.text.indexOf('[');
+  const end = result.text.lastIndexOf(']');
+  const guesses = new Map();
+  if (start < 0 || end <= start) return guesses;
+  let rows = [];
+  try { rows = JSON.parse(result.text.slice(start, end + 1)); } catch (err) { console.error('AI category reply was not valid JSON:', err); return guesses; }
+  const fresh = new Set();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const entry = isPlain(row) ? unique[row.n] : null;
+    const name = entry && typeof row.category === 'string' ? row.category.trim().slice(0, AI_CATEGORY_NAME_LIMIT) : '';
+    if (!name) continue;
+    const known = (entry.type === 'income' ? sources : categories).find((c) => c.toLowerCase() === name.toLowerCase());
+    if (known) { guesses.set(`${entry.type}|${entry.desc}`, known); continue; }
+    if (entry.type === 'income') continue;
+    if (!fresh.has(name) && fresh.size >= AI_NEW_CATEGORY_LIMIT) continue;
+    fresh.add(name);
+    guesses.set(`${entry.type}|${entry.desc}`, name);
+  }
+  return guesses;
+}
+
 async function aiReadStatement(text) {
   const { state } = App;
   const system = [
