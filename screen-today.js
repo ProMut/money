@@ -90,6 +90,17 @@ function board(m, plan) {
   ];
 }
 
+/* A statement that was opened but not finished waits here until it is added or discarded. */
+function waitingStatement() {
+  const r = state.review;
+  if (!r || !r.entries.length) return null;
+  const left = r.picks.filter((p) => p !== SKIP).length;
+  return h('button', { class: 'tile waiting gap', onclick: resumeStatementReview },
+    h('p', { class: 'tile-label' }, 'Statement waiting'),
+    h('p', { class: 'tile-value' }, `${left} ${left === 1 ? 'entry' : 'entries'} to add`),
+    h('p', { class: 'tile-sub' }, `From ${r.fileName}. Your category choices are saved. Tap to carry on.`));
+}
+
 function uploadCell() {
   const last = state.lastImport;
   const when = last && last.date === todayStr() ? 'today' : last ? parseDate(last.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : null;
@@ -203,6 +214,7 @@ SCREENS.today = function todayScreen() {
   return [
     navBar(m.isCurrent ? `Today${first}` : monthName(m.key)),
     monthBar(),
+    waitingStatement(),
     plan && pendingSection(),
     plan ? board(m, plan) : heroCard(m),
     plan && verdictCard(guidanceFor(m, plan)),

@@ -5,33 +5,31 @@
 const AUTO_LOCK_MS = 5 * 60 * 1000;
 let hiddenAt = null;
 
-function showLock() {
+const forgetEverything = () => {
+  if (!window.confirm('Without the passcode the saved numbers cannot be opened. Erase everything and start again?')) return;
+  Vault.erase();
+  window.location.reload();
+};
+
+/* The passcode form. `onOpen` gets the saved state once the passcode is right. */
+function lockForm(onOpen) {
   const input = h('input', { type: 'password', autocomplete: 'current-password', 'aria-label': 'Passcode', placeholder: 'Passcode', autofocus: true });
   const error = h('p', { class: 'form-error', role: 'alert' });
   const button = h('button', { type: 'submit', class: 'btn primary wide' }, 'Unlock');
-  const forgot = () => {
-    if (!window.confirm('Without the passcode the saved numbers cannot be opened. Erase everything and start again?')) return;
-    Vault.erase();
-    window.location.reload();
-  };
-  appEl.className = 'shell onboarding';
-  appEl.replaceChildren(h('form', {
+  return h('form', {
     class: 'ob lock',
     onsubmit: async (event) => {
       event.preventDefault();
       button.disabled = true;
       const opened = await Vault.unlock(input.value);
+      button.disabled = false;
       if (!opened) {
         error.textContent = 'Wrong passcode.';
-        button.disabled = false;
         input.value = '';
         input.focus();
         return;
       }
-      App.state = opened;
-      appEl.className = 'shell';
-      if (opened.profile) render();
-      else { startOnboarding(); if (opened.draft) toast('Welcome back. Carrying on where you stopped.'); }
+      onOpen(opened);
     },
   },
   h('span', { class: 'glyph ink lock-glyph' }, icon('lock', 26)),
@@ -40,7 +38,36 @@ function showLock() {
   h('div', { class: 'field' }, input),
   error,
   button,
-  h('button', { type: 'button', class: 'link-quiet', onclick: forgot }, 'Forgot it? Erase and start again')));
+  h('button', { type: 'button', class: 'link-quiet', onclick: forgetEverything }, 'Forgot it? Erase and start again'));
+}
+
+/* Opening the app: nothing is on screen until the passcode is right. */
+function showLock() {
+  appEl.className = 'shell onboarding';
+  appEl.replaceChildren(lockForm((opened) => {
+    App.state = opened;
+    appEl.className = 'shell';
+    if (opened.profile) {
+      render();
+      if (opened.review) { resumeStatementReview(); toast('Your statement is where you left it.'); }
+    } else {
+      startOnboarding();
+      if (opened.draft) toast('Welcome back. Carrying on where you stopped.');
+    }
+  }));
+}
+
+/*
+ * Coming back after a while: the lock goes over the app instead of restarting it, so whatever
+ * was open (a form, a statement being checked, a half-typed message) is still there after unlocking.
+ */
+function lockOver() {
+  if (document.getElementById('relock')) return;
+  const cover = h('dialog', { id: 'relock', class: 'relock' });
+  cover.append(lockForm(() => { cover.close(); cover.remove(); }));
+  cover.addEventListener('cancel', (event) => event.preventDefault());
+  document.body.append(cover);
+  cover.showModal();
 }
 
 function boot() {
@@ -61,7 +88,7 @@ function boot() {
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
-  if (hiddenAt && Vault.isOpen() && Date.now() - hiddenAt > AUTO_LOCK_MS) window.location.reload();
+  if (hiddenAt && Vault.isOpen() && Date.now() - hiddenAt > AUTO_LOCK_MS) lockOver();
   hiddenAt = null;
 });
 document.addEventListener('keydown', (event) => {

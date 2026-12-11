@@ -67,6 +67,7 @@ function emptyState(currency = 'KWD') {
     cash: { amount: 0, date: '2000-01-01' },
     rules: {},
     pending: [],
+    review: null,
     lastImport: null,
     ai: { key: '', model: '', chat: [] },
   };
@@ -98,6 +99,7 @@ function isValidState(s) {
     isPlain(s.limits) && Object.values(s.limits).every((v) => isAmount(v) && v >= 0),
     isPlain(s.rules) && Object.values(s.rules).every(isText),
     isPlain(s.cash) && isAmount(s.cash.amount) && isDate(s.cash.date),
+    s.review == null || (isPlain(s.review) && Array.isArray(s.review.entries) && Array.isArray(s.review.picks) && Array.isArray(s.review.touched) && isPlain(s.review.lists)),
     s.pending === undefined || (Array.isArray(s.pending) && s.pending.every((p) => isPlain(p) && isText(p.id) && PENDING_KINDS.includes(p.kind))),
     s.profile === null || isPlain(s.profile),
     isPlain(s.ai) && typeof s.ai.key === 'string' && Array.isArray(s.ai.chat),

@@ -111,13 +111,22 @@ const CATEGORY_NAME_LIMIT = 24;
  * entries from the same merchant, a new category can be typed in right here, and the AI
  * advisor can guess all of them when the owner asks it to.
  * `lists` holds the categories as they stand on this page, including ones added here.
+ *
+ * Nothing on this page is lost by leaving it: every choice is saved (encrypted, like the rest)
+ * as `state.review`, and the page reopens as it was until the entries are added or discarded.
+ * `saved` is such an earlier, unfinished review.
  */
-function openStatementReview(fileName, entries, skipped, closing, check = {}) {
+function openStatementReview(fileName, entries, skipped, closing, check = {}, saved = null) {
   const sheet = document.getElementById('sheet');
   const state = App.state;
-  const lists = { categories: [...state.categories], sources: [...state.sources] };
-  const picks = entries.map((e) => (e.isTwin ? SKIP : choiceValue(e.type, e.category)));
-  const touched = entries.map(() => false);
+  const lists = saved ? saved.lists : { categories: [...state.categories], sources: [...state.sources] };
+  const picks = saved ? [...saved.picks] : entries.map((e) => (e.isTwin ? SKIP : choiceValue(e.type, e.category)));
+  const touched = saved ? [...saved.touched] : entries.map(() => false);
+  const saveReview = () => App.commit({ ...App.state, review: {
+    fileName, skipped, closing, picks, touched, lists,
+    check: { checked: check.checked || 0, mismatched: check.mismatched || 0 },
+    entries: entries.map(({ date, desc, amount, type, category, isTwin, importKey }) => ({ date, desc, amount, type, category, isTwin, importKey })),
+  } }, { silent: true });
   const submit = h('button', { type: 'submit', class: 'btn primary' });
   const refreshCount = () => {
     const count = picks.filter((p) => p !== SKIP).length;
@@ -157,6 +166,7 @@ function openStatementReview(fileName, entries, skipped, closing, check = {}) {
     followers.forEach((j) => { touched[j] = true; setPick(j, value); });
     paintPickers();
     refreshCount();
+    saveReview();
     if (followers.length) toast(`Also set on ${followers.length} more from the same place`);
   }
 
@@ -214,6 +224,7 @@ function openStatementReview(fileName, entries, skipped, closing, check = {}) {
       });
       paintPickers();
       refreshCount();
+      saveReview();
       toast(changed ? `${changed} ${changed === 1 ? 'category' : 'categories'} changed. Check them before adding.` : 'The AI agreed with the categories already set.');
       guessButton.textContent = 'Guess again with AI';
     } catch (err) {
@@ -254,12 +265,26 @@ function openStatementReview(fileName, entries, skipped, closing, check = {}) {
   balanceSelect && h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Is the closing balance all your spendable money?'), balanceSelect),
   h('p', { class: 'privacy' }, 'The statement is read on this device. The file itself is not uploaded anywhere.'),
   h('div', { class: 'sheet-actions' },
-    h('button', { type: 'button', class: 'btn quiet', onclick: () => sheet.close() }, 'Cancel'),
-    submit)));
+    h('button', { type: 'button', class: 'btn quiet', onclick: () => { sheet.close(); toast('Kept. It is waiting on the Today screen.'); } }, 'Later'),
+    submit),
+  h('button', { type: 'button', class: 'link-quiet review-discard', onclick: () => {
+    if (!window.confirm('Discard this statement and the categories you picked?')) return;
+    sheet.close();
+    App.commit({ ...App.state, review: null });
+  } }, 'Discard this statement')));
   paintPickers();
   refreshCount();
+  saveReview();
+  render();
   sheet.showModal();
   sheet.scrollTop = 0;
+}
+
+/* Reopens a review that was left unfinished. */
+function resumeStatementReview() {
+  const r = App.state.review;
+  if (!r || !r.entries.length) return;
+  openStatementReview(r.fileName, r.entries, r.skipped, r.closing, r.check, r);
 }
 
 function addStatementEntries(entries, picks, cashChoice, closing, lists) {
@@ -280,7 +305,7 @@ function addStatementEntries(entries, picks, cashChoice, closing, lists) {
       importKey: entry.importKey,
     });
   });
-  if (!added.length) return;
+  if (!added.length) { App.commit({ ...base, review: null }); return; }
 
   const latest = added.reduce((max, t) => (t.date > max ? t.date : max), added[0].date);
   const lastOnStatement = entries.reduce((max, e) => (e.date > max ? e.date : max), entries[0].date);
@@ -295,6 +320,7 @@ function addStatementEntries(entries, picks, cashChoice, closing, lists) {
     pending: cashChoice === 'set' ? withoutPending(base, (p) => p.kind === 'cash') : pendingOf(base),
     profile: { ...base.profile, cashFromStatement: cashChoice === 'set' },
     lastImport: { date: todayStr(), count: added.length },
+    review: null,
   });
   toast(`${added.length} ${added.length === 1 ? 'entry' : 'entries'} added`);
 }

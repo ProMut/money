@@ -278,3 +278,13 @@ button.tile:active { transform: translateY(3px); border-bottom-width: 2px; }
 .review-new .pill { flex: none; height: 44px; }
 .review-new .pill:not(.soft) { background: var(--lime); color: var(--black); }
 .review-name { white-space: normal; overflow: visible; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tile.waiting { width: 100%; background: var(--lime); color: var(--black); border-color: var(--lime-edge); --ink-2: rgba(0, 0, 0, 0.66); }
+.tile.waiting .tile-label, .tile.waiting .tile-sub { color: rgba(0, 0, 0, 0.66); }
+.tile.waiting .tile-value { white-space: normal; }
+.review-discard { align-self: center; }
+
+/* The lock that covers the app after a while away. It sits above everything, open forms included. */
+.relock { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; border: 0; background: var(--bg); color: var(--ink);
+  padding: calc(env(safe-area-inset-top) + 12px) calc(env(safe-area-inset-right) + var(--pad-page)) calc(env(safe-area-inset-bottom) + 20px) calc(env(safe-area-inset-left) + var(--pad-page)); }
+.relock::backdrop { background: var(--bg); }
+.relock .ob { max-width: 560px; margin: 0 auto; }
